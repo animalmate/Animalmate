@@ -1,13 +1,16 @@
 'use client';
 
+import Link from 'next/link';
 import { HelpButton } from '@/components/help-button';
 import type { Role } from '@/auth/permissions';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Icon } from '@/components/icon';
 import { isPrivileged } from '@/auth/permissions';
+import { Modal } from '@/components/modal';
 import { RecruitNav } from '@/components/recruit-nav';
 import { Button, Card, DangerButton, Field, Input, SecondaryButton, Select, StatusMessage } from '@/components/ui';
 import { DEFAULT_APPLY_FORM, resolveApplyForm, type ApplyFormConfig } from '@/recruit/apply-form';
+import { parseCohortDeleteFailure } from '@/recruit/cohort-delete-rules';
 import { coercePublicSwitches, isScheduleSwitchLocked } from '@/recruit/public-switch-rules';
 import { ApplyFormEditor } from './apply-form-editor';
 import { ResultMailCard } from './result-mail-card';
@@ -26,6 +29,10 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
   const [selectedCohortId, setSelectedCohortId] = useState('');
   const [newCohortLabel, setNewCohortLabel] = useState('');
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [cohortMessage, setCohortMessage] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteNeedsPurge, setDeleteNeedsPurge] = useState(false);
+  const selectedCohort = cohorts.find((c) => c.id === selectedCohortId) ?? null;
 
   const [noticeContent, setNoticeContent] = useState('');
   const [congratsMessage, setCongratsMessage] = useState('');
@@ -97,6 +104,21 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
     }
   }, [selectedCohortId]);
 
+  const resetNoticeSettings = useCallback(() => {
+    setNoticeContent('');
+    setNoticeImages([]);
+    setCongratsMessage('');
+    setPostPassNotice('');
+    setDocPassMessage('');
+    setInterviewNotice('');
+    setIsClosed(false);
+    setSchedulePublic(false);
+    setResultPublic(false);
+    setApplyForm(DEFAULT_APPLY_FORM);
+    setVenuesText('학생회관 301호\n학생회관 302호');
+    setDutyRolesText('');
+  }, []);
+
   useEffect(() => {
     fetchCohorts();
   }, [fetchCohorts]);
@@ -104,15 +126,18 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
   useEffect(() => {
     if (selectedCohortId) {
       fetchNoticeSettings();
+    } else {
+      resetNoticeSettings();
     }
-  }, [selectedCohortId, fetchNoticeSettings]);
+  }, [selectedCohortId, fetchNoticeSettings, resetNoticeSettings]);
 
   const handleCreateCohort = async () => {
     if (!newCohortLabel.trim()) {
-      setMessage('❌ 생성할 기수 이름을 입력해주세요 (예: 33기).');
+      setCohortMessage('❌ 생성할 기수 이름을 입력해주세요 (예: 33기).');
       return;
     }
     setSaving(true);
+    setCohortMessage('');
     setMessage('');
     try {
       const res = await fetch('/api/recruit/cohorts', {
@@ -120,43 +145,69 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ label: newCohortLabel.trim() }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.cohort) {
         setNewCohortLabel('');
         setSelectedCohortId(data.cohort.id);
         await fetchCohorts(data.cohort.id);
-        setMessage(`✅ 모집 기수 [${data.cohort.label}]가 성공적으로 생성 및 선택되었습니다.`);
+        setCohortMessage(`✅ 모집 기수 [${data.cohort.label}]가 성공적으로 생성 및 선택되었습니다.`);
       } else {
-        setMessage(`❌ 기수 생성 실패 (${res.status}): ${data.message || data.error || '오류가 발생했습니다.'}`);
+        setCohortMessage(`❌ 기수 생성 실패 (${res.status}): ${data.message || data.error || '오류가 발생했습니다.'}`);
       }
-    } catch (err: any) {
-      setMessage(`❌ 통신/전송 오류: ${err?.message || '서버 응답을 불러올 수 없습니다.'}`);
+    } catch (err: unknown) {
+      const detail = err instanceof Error && err.message ? err.message : '서버 응답을 불러올 수 없습니다.';
+      setCohortMessage(`❌ 통신/전송 오류: ${detail}`);
     } finally {
       setSaving(false);
     }
   };
 
+  const openDeleteModal = () => {
+    setDeleteError('');
+    setDeleteNeedsPurge(false);
+    setShowDeleteModal(true);
+  };
+
+  const closeDeleteModal = () => {
+    if (saving) return;
+    setShowDeleteModal(false);
+    setDeleteError('');
+    setDeleteNeedsPurge(false);
+  };
+
   const handleDeleteCohort = async () => {
-    if (!selectedCohortId) return;
+    if (!selectedCohortId || !selectedCohort) {
+      setDeleteError('❌ 선택된 기수 정보를 찾을 수 없습니다. 페이지를 새로고침 후 다시 시도해 주세요.');
+      return;
+    }
     setSaving(true);
+    setDeleteError('');
+    setDeleteNeedsPurge(false);
     try {
-      const selectedLabel = cohorts.find((c) => c.id === selectedCohortId)?.label;
+      const selectedLabel = selectedCohort.label;
       // 서버가 기수 명칭 재입력을 2단계 확인으로 요구한다(09-RECRUIT-DESIGN §8).
       // 지원자가 남아 있으면 서버가 409 로 거절하고 폐기 절차로 유도한다.
       const res = await fetch(
         `/api/recruit/cohorts/${selectedCohortId}?confirmLabel=${encodeURIComponent(selectedLabel ?? '')}`,
         { method: 'DELETE' }
       );
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setMessage(`기수 [${selectedLabel}]가 삭제되었습니다.`);
+        setCohortMessage(`✅ 기수 [${selectedLabel}]가 삭제되었습니다.`);
+        setMessage('');
         setShowDeleteModal(false);
         const remaining = cohorts.filter((c) => c.id !== selectedCohortId);
         setCohorts(remaining);
         setSelectedCohortId(remaining.length > 0 ? remaining[0]!.id : '');
       } else {
-        const data = await res.json();
-        setMessage(`삭제 실패: ${data.message || data.error}`);
+        // 실패 원인을 모달 내부에 표시해야 z-50 배경에 가려지지 않는다(특히 409 has_applicants).
+        const parsed = parseCohortDeleteFailure(res.status, data);
+        setDeleteError(parsed.message);
+        setDeleteNeedsPurge(parsed.needsPurge);
       }
+    } catch (err: unknown) {
+      const detail = err instanceof Error && err.message ? err.message : '서버 응답을 불러올 수 없습니다.';
+      setDeleteError(`❌ 통신/전송 오류: ${detail}`);
     } finally {
       setSaving(false);
     }
@@ -419,7 +470,16 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex-1 min-w-[220px]">
             <Field label="현재 선택된 모집 기수">
-              <Select loading={cohortsLoading} value={selectedCohortId} onChange={(e) => setSelectedCohortId(e.target.value)}>
+              <Select
+                loading={cohortsLoading}
+                disabled={saving}
+                value={selectedCohortId}
+                onChange={(e) => {
+                  setSelectedCohortId(e.target.value);
+                  setCohortMessage('');
+                  setMessage('');
+                }}
+              >
                 {cohorts.length > 0 ? (
                   cohorts.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -446,13 +506,14 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
                   />
                 </Field>
               </div>
-              <Button type="button" onClick={handleCreateCohort} className="h-control whitespace-nowrap">
+              <Button type="button" disabled={saving} onClick={handleCreateCohort} className="h-control whitespace-nowrap">
                 + 기수 생성
               </Button>
               {canManage && selectedCohortId && (
                 <DangerButton
                   type="button"
-                  onClick={() => setShowDeleteModal(true)}
+                  disabled={saving}
+                  onClick={openDeleteModal}
                   className="h-control whitespace-nowrap"
                 >
                   기수 삭제
@@ -460,6 +521,8 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
               )}
           </div>
         </div>
+
+        <StatusMessage text={cohortMessage} />
       </Card>
 
       {/* 모집 마감 스위치 바 */}
@@ -719,25 +782,44 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
 
       {/* 기수 삭제 경고 모달 */}
       {showDeleteModal && (
-        <div className="fixed inset-0 bg-ink-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <Card className="max-w-md w-full p-6 space-y-4 shadow-modal rounded-3xl border-coral-100 bg-white">
-            <div className="flex items-center gap-3 text-coral-700">
-              <Icon name="alert" size={24} className="text-coral-600" />
-              <h2 className="text-lg font-bold text-ink-900">정말 이 기수를 삭제하시겠습니까?</h2>
-            </div>
-            <p className="text-xs text-ink-500 leading-relaxed">
-              선택하신 <strong className="text-ink-900 font-bold">[{cohorts.find(c => c.id === selectedCohortId)?.label}]</strong> 기수와 관련된 모든 모집 공고, 지원서 및 채점 데이터가 원복 불가능하게 파기됩니다. 계속 진행할까요?
-            </p>
-            <div className="flex justify-end gap-2 pt-2">
-              <SecondaryButton type="button" onClick={() => setShowDeleteModal(false)}>
+        <Modal
+          title="정말 이 기수를 삭제하시겠습니까?"
+          onClose={closeDeleteModal}
+          footer={
+            <div className="flex justify-end gap-2">
+              <SecondaryButton type="button" disabled={saving} onClick={closeDeleteModal}>
                 취소
               </SecondaryButton>
               <DangerButton type="button" disabled={saving} onClick={handleDeleteCohort}>
                 {saving ? '삭제 중…' : '네, 정말 삭제합니다'}
               </DangerButton>
             </div>
-          </Card>
-        </div>
+          }
+        >
+          <div className="space-y-4">
+            <div className="flex items-start gap-3">
+              <Icon name="alert" size={22} className="mt-0.5 shrink-0 text-coral-600" />
+              <p className="text-sm text-ink-700 leading-relaxed">
+                선택하신 <strong className="text-ink-900 font-bold">[{selectedCohort?.label}]</strong> 기수의 모집 공고·포스터·면접 슬롯·대기실 배정 설정이 영구적으로 삭제됩니다. 지원자가 1명이라도 남아 있는 기수는 삭제할 수 없으며, 먼저 데이터 폐기를 진행해야 합니다.
+              </p>
+            </div>
+            {deleteError && <StatusMessage text={deleteError} />}
+            {deleteNeedsPurge && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-ink-700 leading-relaxed space-y-1.5">
+                <p>
+                  익명 집계(archived_stats) 보존을 위해 지원자가 남은 기수는 바로 삭제할 수 없습니다.{' '}
+                  <strong>6. 최종 결정</strong> 화면에서 지원자 데이터 파기를 완료한 뒤 다시 삭제해 주세요.
+                </p>
+                <Link
+                  href="/admin/recruit/final"
+                  className="inline-flex items-center gap-1 font-bold text-amber-700 underline hover:text-ink-900"
+                >
+                  6. 최종 결정에서 지원자 데이터 파기하기 →
+                </Link>
+              </div>
+            )}
+          </div>
+        </Modal>
       )}
     </div>
   );

@@ -1,7 +1,8 @@
 // F9 신입 모집 기수(cohorts) 관리 서비스
 import { db } from '../db/client';
-import { recruitCohorts } from '../db/schema';
-import { eq, desc, sql } from 'drizzle-orm';
+import { recruitApplicants, recruitCohorts, screenNotes } from '../db/schema';
+import { eq, desc, like, sql } from 'drizzle-orm';
+import { cohortNoteKeyPrefix } from './note-keys';
 
 export interface CreateCohortInput {
   label: string;
@@ -79,11 +80,24 @@ export async function updateCohortPublicSwitches(
 }
 
 export async function deleteCohort(id: string) {
-  const [deleted] = await db
-    .delete(recruitCohorts)
-    .where(eq(recruitCohorts.id, id))
-    .returning();
-  return deleted ?? null;
+  return db.transaction(async (tx) => {
+    // 사전 조회와 삭제 사이 지원서가 막 접수됐을 때 cascade 로 날아가는 것을 막기 위해 트랜잭션 안에서 다시 확인한다.
+    const remainingApplicants = await tx
+      .select({ id: recruitApplicants.id })
+      .from(recruitApplicants)
+      .where(eq(recruitApplicants.cohortId, id));
+    if (remainingApplicants.length > 0) {
+      return { status: 'has_applicants' as const, applicantCount: remainingApplicants.length };
+    }
+    // screen_notes 는 기수 테이블과 FK 로 묶여 있지 않으므로 빈 기수 삭제 시 함께 정리한다.
+    await tx.delete(screenNotes).where(like(screenNotes.contextKey, cohortNoteKeyPrefix(id)));
+    const [deleted] = await tx
+      .delete(recruitCohorts)
+      .where(eq(recruitCohorts.id, id))
+      .returning();
+    if (!deleted) return { status: 'not_found' as const };
+    return { status: 'deleted' as const, cohort: deleted };
+  });
 }
 
 

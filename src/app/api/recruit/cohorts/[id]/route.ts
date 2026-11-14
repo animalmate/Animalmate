@@ -2,11 +2,13 @@ import { NextResponse } from 'next/server';
 import { getCurrentActor } from '@/auth/current-user';
 import { canEditRecruitNotice, isPrivileged, isStaffPlus } from '@/auth/permissions';
 import { deleteCohort, getCohortById, updateCohortPublicSwitches } from '@/recruit/cohorts';
-import { listApplicantsByCohort } from '@/recruit/applicants';
+import { cohortDeleteBlock } from '@/recruit/cohort-delete-rules';
+import { listApplicantIdsByCohort } from '@/recruit/applicants';
 import { resolvePublicSwitches } from '@/recruit/public-switch-rules';
 import { internalError } from '@/http/errors';
 import { recordAudit, buildAuditEntry } from '@/auth/audit';
 import { db } from '@/db/client';
+import { deleteNoticeImageByUrl } from '@/storage/notice-images';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -101,31 +103,38 @@ export async function DELETE(req: Request, context: { params: Promise<{ id: stri
   const { id } = await context.params;
   try {
     const cohort = await getCohortById(id);
+    const applicantIds = cohort ? await listApplicantIdsByCohort(id) : [];
+    const url = new URL(req.url);
+    // 2단계 확인: 기수 라벨 재입력(09-RECRUIT-DESIGN §8).
+    const confirmLabel = url.searchParams.get('confirmLabel');
+
+    const blocked = cohortDeleteBlock({
+      cohort,
+      applicantCount: applicantIds.length,
+      confirmLabel,
+    });
+    if (blocked) {
+      return NextResponse.json({ error: blocked.error, message: blocked.message }, { status: blocked.status });
+    }
     if (!cohort) return NextResponse.json({ error: 'not_found' }, { status: 404 });
 
-    const applicants = await listApplicantsByCohort(id);
-    if (applicants.length > 0) {
+    const outcome = await deleteCohort(id);
+    if (outcome.status === 'not_found') {
+      return NextResponse.json({ error: 'not_found', message: '삭제하려는 기수를 찾을 수 없습니다.' }, { status: 404 });
+    }
+    if (outcome.status === 'has_applicants') {
+      const concurrentBlock = cohortDeleteBlock({
+        cohort,
+        applicantCount: outcome.applicantCount,
+        confirmLabel,
+      });
       return NextResponse.json(
-        {
-          error: 'has_applicants',
-          message: `지원자 ${applicants.length}명이 남아 있어 삭제할 수 없습니다. 데이터 폐기(집계 보존)를 먼저 실행해 주세요.`,
-        },
+        { error: concurrentBlock?.error ?? 'has_applicants', message: concurrentBlock?.message },
         { status: 409 }
       );
     }
 
-    // 2단계 확인: 기수 라벨 재입력(09-RECRUIT-DESIGN §8).
-    const url = new URL(req.url);
-    const confirmLabel = url.searchParams.get('confirmLabel');
-    if (confirmLabel !== cohort.label) {
-      return NextResponse.json(
-        { error: 'invalid_confirmation', message: '확인을 위해 기수 명칭을 정확히 입력해 주세요.' },
-        { status: 400 }
-      );
-    }
-
-    const deleted = await deleteCohort(id);
-    if (!deleted) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+    const deleted = outcome.cohort;
 
     await recordAudit(
       db,
@@ -139,7 +148,12 @@ export async function DELETE(req: Request, context: { params: Promise<{ id: stri
       })
     );
 
-    return NextResponse.json({ ok: true, deleted });
+    // 공고 포스터 이미지도 스토리지에서 정리한다(실패해도 DB 삭제는 유지).
+    if (cohort.noticeImages?.length) {
+      await Promise.all(cohort.noticeImages.map((imgUrl) => deleteNoticeImageByUrl(imgUrl)));
+    }
+
+    return NextResponse.json({ ok: true, deleted: { id: deleted.id, label: deleted.label } });
   } catch (e) {
     return internalError('recruit/cohorts DELETE', e);
   }
