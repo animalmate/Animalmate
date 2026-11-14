@@ -18,7 +18,7 @@ import type { Db, Database } from '@/db/types';
 import { flashMeetups, flashHosts, flashSignups, flashMessages, users, memberships } from '@/db/schema';
 import type { Actor, Role } from '@/auth/permissions';
 import { isStaffPlus, isPrivileged } from '@/auth/permissions';
-import { requireAuthorized } from '@/auth/guard';
+import { requireAuthorized, PermissionError } from '@/auth/guard';
 import { buildAuditEntry, recordAudit } from '@/auth/audit';
 import { kstToday, weekdayOf, kstLocalToInstant, kstDateTimeLabel } from '@/lib/kst-date';
 
@@ -783,6 +783,19 @@ export async function createFlashMeetup(db: Db, actor: Actor, input: FlashInput)
   return row;
 }
 
+/** 공동 개최자 목록 변경분(삭제할 id · 추가할 id) 계산(순수). 유지되는 사람의 readAt 을 보존하기 위해 전체 교체 대신 diff 를 구한다. */
+export function diffCoHostIds(
+  existingIds: readonly string[],
+  wantedIds: readonly string[]
+): { toDelete: string[]; toAdd: string[] } {
+  const existingSet = new Set(existingIds);
+  const wantedSet = new Set(wantedIds);
+  return {
+    toDelete: [...existingSet].filter((id) => !wantedSet.has(id)),
+    toAdd: [...wantedSet].filter((id) => !existingSet.has(id)),
+  };
+}
+
 export async function updateFlashMeetup(db: Db, actor: Actor, id: string, input: FlashInput): Promise<FlashMeetup> {
   const [before] = await db.select().from(flashMeetups).where(eq(flashMeetups.id, id)).limit(1);
   if (!before) throw new FlashInputError('없는 번개예요. 목록을 새로고침해 주세요.');
@@ -797,12 +810,31 @@ export async function updateFlashMeetup(db: Db, actor: Actor, id: string, input:
       .set({ ...v, updatedAt: new Date() })
       .where(eq(flashMeetups.id, id))
       .returning();
-    // 공동 개최자 교체(개최 신청자 본인은 항상 남는다 — 자기 번개에서 스스로를 지울 수는 없다).
+    // 공동 개최자 diff 갱신(개최 신청자 본인은 항상 남고, 유지되는 공동 개최자의 readAt 은 건드리지 않는다).
     if (input.coHostIds) {
       const keep = await validCoHosts(tx, input.coHostIds, before.createdBy);
-      await tx.delete(flashHosts).where(and(eq(flashHosts.flashId, id), ne(flashHosts.userId, before.createdBy)));
       if (keep.length > 0) {
-        await tx.insert(flashHosts).values(keep.map((userId) => ({ flashId: id, userId })));
+        const conflictingSignups = await tx
+          .select({ userId: flashSignups.userId })
+          .from(flashSignups)
+          .where(and(eq(flashSignups.flashId, id), ne(flashSignups.status, 'canceled'), inArray(flashSignups.userId, keep)));
+        if (conflictingSignups.length > 0) {
+          throw new FlashInputError('이미 신청한 회원은 공동 개최자로 추가할 수 없어요.');
+        }
+      }
+      const existingRows = await tx
+        .select({ userId: flashHosts.userId })
+        .from(flashHosts)
+        .where(and(eq(flashHosts.flashId, id), ne(flashHosts.userId, before.createdBy)));
+      const { toDelete, toAdd } = diffCoHostIds(
+        existingRows.map((r) => r.userId),
+        keep
+      );
+      if (toDelete.length > 0) {
+        await tx.delete(flashHosts).where(and(eq(flashHosts.flashId, id), inArray(flashHosts.userId, toDelete)));
+      }
+      if (toAdd.length > 0) {
+        await tx.insert(flashHosts).values(toAdd.map((userId) => ({ flashId: id, userId }))).onConflictDoNothing();
       }
     }
     // 정원이 줄면 뒷사람이 대기로 내려가고, 늘면 대기자가 올라온다. 계산은 한 곳에서만 한다.
@@ -1159,6 +1191,7 @@ export async function placeFlashSignups(
  * 확정 한 자리가 비면 맨 앞 대기자가 자동으로 올라온다(resyncSeats).
  */
 export async function cancelFlashSignup(db: Db, actor: Actor, signupId: string): Promise<void> {
+  if (!actor.membershipActive) throw new PermissionError('membership_inactive');
   await db.transaction(async (tx) => {
     const [signup] = await tx.select().from(flashSignups).where(eq(flashSignups.id, signupId)).limit(1);
     if (!signup) throw new FlashInputError('없는 신청이에요.');
@@ -1251,6 +1284,7 @@ export async function broadcastFlashMessage(db: Db, actor: Actor, flashId: strin
  * 한 사람이 둘 다일 수는 없지만, 어느 쪽인지 부르는 곳이 알 필요가 없어야 호출부가 단순해진다.
  */
 export async function markFlashRead(db: Database, actor: Actor, flashId: string): Promise<void> {
+  if (!actor.membershipActive) throw new PermissionError('membership_inactive');
   const now = new Date();
   await db
     .update(flashHosts)

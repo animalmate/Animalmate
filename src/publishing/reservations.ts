@@ -409,7 +409,7 @@ export function computeMissing(
 /** 필수 항목 충족 여부에 따라 상태 자동 판정 (미비 항목이 없으면 scheduled, 있으면 draft) */
 export async function autoDetermineStatus(db: Db, id: string): Promise<{ status: string; missing: string[] }> {
   const [post] = await db.select().from(scheduledPosts).where(eq(scheduledPosts.id, id)).limit(1);
-  if (!post || post.status === 'published') {
+  if (!post || post.status === 'published' || post.status === 'publishing') {
     return { status: post?.status ?? 'published', missing: [] };
   }
   let event: typeof events.$inferSelect | null = null;
@@ -496,7 +496,7 @@ export async function listReservations(
     const unresolvedKeys = placeholders.filter((p) => p.value === null).map((p) => p.key);
     const missing = computeMissing(post, event, unresolvedKeys);
     const computedStatus =
-      post.status === 'published' || post.status === 'failed'
+      post.status === 'published' || post.status === 'failed' || post.status === 'publishing'
         ? post.status
         : missing.length === 0
           ? 'scheduled'

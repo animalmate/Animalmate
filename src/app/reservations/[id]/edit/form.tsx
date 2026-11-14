@@ -7,6 +7,7 @@ import { AutoGrowTextarea } from '@/components/auto-grow-textarea';
 import { TimeSelect } from '@/components/time-select';
 import { renderTemplate, placeholderKeys } from '@/publishing/template-render';
 import { shortenValue, capacityText } from '@/publishing/placeholder-catalog';
+import { instantToKstLocal, kstLocalToInstant } from '@/lib/kst-date';
 
 interface Detail {
   post: { id: string; title: string; contentMd: string; publishAt: string | null; status: string; eventId: string | null };
@@ -15,15 +16,13 @@ interface Detail {
   vars: Record<string, string>;
 }
 
-/** ISO → 화면 입력용 날짜·시각 두 칸(datetime-local 한 칸은 선택 도구가 작아 고르기 어렵다). */
+/** ISO → 화면 입력용 날짜·시각 두 칸(KST 기준). */
 function toDateTimeInputs(iso: string | null): { date: string; time: string } {
   if (!iso) return { date: '', time: '' };
   const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return {
-    date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`,
-    time: `${p(d.getHours())}:${p(d.getMinutes())}`,
-  };
+  if (Number.isNaN(d.getTime())) return { date: '', time: '' };
+  const local = instantToKstLocal(d);
+  return { date: local.slice(0, 10), time: local.slice(11, 16) };
 }
 
 export function EditReservationForm({ id }: { id: string }) {
@@ -78,7 +77,7 @@ export function EditReservationForm({ id }: { id: string }) {
       body: JSON.stringify({
         title,
         contentMd,
-        publishAt: publishDate && publishTime ? new Date(`${publishDate}T${publishTime}`).toISOString() : null,
+        publishAt: publishDate && publishTime ? (kstLocalToInstant(`${publishDate}T${publishTime}`)?.toISOString() ?? null) : null,
         ...(hasEvent ? { eventDate: eventDate || null, meetTime: meetTime || null, place: place || null, capacity } : {}),
       }),
     });
@@ -108,10 +107,14 @@ export function EditReservationForm({ id }: { id: string }) {
   const publishAtChanged = loaded && (publishDate !== loadedAt.date || publishTime !== loadedAt.time);
 
   if (!loaded) return <InfoText>불러오는 중…</InfoText>;
-  if (status === 'published')
+  if (status === 'published' || status === 'publishing')
     return (
       <Card>
-        <InfoText>이미 업로드된 예약은 수정할 수 없습니다. 변경 사항은 카페 댓글로 안내하세요.</InfoText>
+        <InfoText>
+          {status === 'publishing'
+            ? '지금 카페로 업로드 중인 예약이라 수정할 수 없습니다.'
+            : '이미 업로드된 예약은 수정할 수 없습니다. 변경 사항은 카페 댓글로 안내하세요.'}
+        </InfoText>
       </Card>
     );
 

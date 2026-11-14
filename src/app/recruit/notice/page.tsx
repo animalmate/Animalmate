@@ -19,7 +19,7 @@ async function loadNotice(cohortId?: string) {
     label: cohort.label,
     noticeContent: cohort.noticeContent,
     noticeImages: cohort.noticeImages ?? [],
-    isClosed: cohort.isClosed,
+    isClosed: cohort.isClosed || cohort.archivedStats !== null,
   };
 }
 

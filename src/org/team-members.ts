@@ -40,7 +40,7 @@ export const MAX_ROSTER_ENTRIES = 30;
 export class TeamMemberError extends Error {
   readonly status = 400;
   constructor(
-    readonly code: 'team_not_found' | 'user_not_found' | 'too_many_entries',
+    readonly code: 'team_not_found' | 'user_not_found' | 'too_many_entries' | 'already_withdrawn',
     readonly email?: string
   ) {
     super(code);
@@ -99,8 +99,13 @@ export interface UserTeamRow {
 export async function setUserTeams(db: Db, actor: Actor, userId: string, assignments: UserTeamAssignment[]): Promise<void> {
   ensureBoard(actor);
 
-  const [u] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1);
+  const [u] = await db
+    .select({ id: users.id, withdrawnAt: users.withdrawnAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
   if (!u) throw new TeamMemberError('user_not_found');
+  if (u.withdrawnAt) throw new TeamMemberError('already_withdrawn');
 
   // 원하는 배정 정규화(팀 중복은 마지막 값으로).
   const desired = new Map<string, { position: TeamPosition; label: string }>();

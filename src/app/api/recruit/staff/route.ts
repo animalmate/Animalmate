@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/db/client';
 import { users, memberships } from '@/db/schema';
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, inArray, isNull } from 'drizzle-orm';
 import { getCurrentActor } from '@/auth/current-user';
 import { isStaffPlus } from '@/auth/permissions';
 
@@ -27,6 +27,7 @@ export async function GET(): Promise<Response> {
     .where(
       and(
         eq(memberships.status, 'active'),
+        isNull(users.withdrawnAt),
         inArray(memberships.role, ['staff', 'board', 'sysadmin'])
       )
     );

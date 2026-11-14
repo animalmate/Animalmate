@@ -70,6 +70,7 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
   const [resultPublic, setResultPublic] = useState(false);
   const [showPurgeModal, setShowPurgeModal] = useState(false);
   const [purgeConfirmInput, setPurgeConfirmInput] = useState('');
+  const [purgeError, setPurgeError] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
@@ -171,11 +172,13 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
   const closePurgeModal = () => {
     setShowPurgeModal(false);
     setPurgeConfirmInput('');
+    setPurgeError('');
   };
 
   const handlePurgeData = async () => {
     if (purgeConfirmInput !== '데이터 삭제 확정') return;
     setLoading(true);
+    setPurgeError('');
     try {
       const res = await fetch('/api/recruit/purge', {
         method: 'POST',
@@ -185,14 +188,16 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
           confirmText: purgeConfirmInput,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setMessage(`✅ 모집 종료 데이터(지원서, 채점기록, 개인메모)가 일괄 파기 완료되었습니다.`);
         closePurgeModal();
         await fetchCohortAndApplicants();
       } else {
-        setMessage(`❌ 파기 실패: ${data.message || data.error}`);
+        setPurgeError(data.message || data.error || `파기에 실패했습니다(${res.status}).`);
       }
+    } catch {
+      setPurgeError('서버와 통신하지 못했습니다.');
     } finally {
       setLoading(false);
     }
@@ -288,10 +293,11 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
         const res = await fetch('/api/recruit/applicants', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'bulk_team', ids, assignedTeam: team }),
+          body: JSON.stringify({ action: 'bulk_team', cohortId: selectedCohortId, ids, assignedTeam: team }),
         });
         if (!res.ok) {
-          setMessage(`❌ [${team}] 팀 배정에 실패해 확정을 멈췄습니다. 상태는 하나도 안 바뀌었습니다. 다시 눌러 주세요.`);
+          const data = await res.json().catch(() => ({}));
+          setMessage(`❌ [${team}] 팀 배정에 실패해 확정을 멈췄습니다(${data.message || data.error || res.status}). 상태는 하나도 안 바뀌었습니다. 다시 눌러 주세요.`);
           return;
         }
       }
@@ -301,7 +307,7 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
         'final_fail'
       );
       if (!fail.ok) {
-        setMessage(`❌ 팀 배정은 끝났지만 불합격 확정에 실패했습니다(${fail.note || fail}). 다시 눌러 주세요.`);
+        setMessage(`❌ 팀 배정은 끝났지만 불합격 확정에 실패했습니다(${fail.note || '알 수 없는 오류'}). 다시 눌러 주세요.`);
         await fetchCohortAndApplicants();
         return;
       }
@@ -634,7 +640,14 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
               실행하세요.
             </p>
           </div>
-          <DangerButton type="button" onClick={() => setShowPurgeModal(true)} className="h-control">
+          <DangerButton
+            type="button"
+            onClick={() => {
+              setPurgeError('');
+              setShowPurgeModal(true);
+            }}
+            className="h-control"
+          >
             지원자 데이터 파기
           </DangerButton>
         </div>
@@ -669,6 +682,12 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
                 />
               </Field>
             </div>
+
+            {purgeError && (
+              <p role="alert" className="text-xs font-medium text-coral-600">
+                ❌ 파기 실패: {purgeError}
+              </p>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <SecondaryButton type="button" onClick={closePurgeModal}>

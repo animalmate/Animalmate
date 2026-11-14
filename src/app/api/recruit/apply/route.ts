@@ -8,6 +8,7 @@ import { applicantEmailChangedMail, defaultMailer } from '@/auth/mailer';
 import { internalError } from '@/http/errors';
 import { checkLength, InputTooLongError, LIMITS } from '@/http/input';
 import { isValidEmail } from '@/lib/email';
+import { isValidPhone } from '@/lib/phone';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -143,6 +144,12 @@ export async function POST(req: Request): Promise<Response> {
       return NextResponse.json({ error: 'missing_required', message: '이름과 전화번호는 필수 입력 항목입니다.' }, { status: 400 });
     }
     checkApplicantLengths(fields);
+    if (!isValidPhone(fields.phone)) {
+      return NextResponse.json(
+        { error: 'bad_phone', message: '전화번호 형식이 올바르지 않습니다. 0으로 시작하는 9~11자리 숫자만 입력해 주세요.' },
+        { status: 400 }
+      );
+    }
 
     // 이메일은 **결과 안내 메일이 실제로 나가는 주소**다. 길이만 재고 넘기면 콤마로 이어 붙인
     // 다중 수신자나 개행이 그대로 저장돼, 나중에 nodemailer 의 `to` 로 들어간다(src/lib/email.ts).

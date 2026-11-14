@@ -14,7 +14,7 @@ import {
 } from '@/publishing/reservations';
 import { PermissionError } from '@/auth/guard';
 import { internalError } from '@/http/errors';
-import { LIMITS, InputTooLongError, checkLength, parseDate } from '@/http/input';
+import { LIMITS, InputTooLongError, checkLength, parseDate, validateEventField } from '@/http/input';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,19 +49,28 @@ export async function POST(req: Request): Promise<Response> {
     checkLength('제목', shared.title, LIMITS.title);
     checkLength('본문', shared.contentMd, LIMITS.contentMd);
     const rawOcc: unknown[] = Array.isArray(b.occurrences) ? b.occurrences : [];
-    const occurrences: Occurrence[] = rawOcc.map((o) => {
-      const oo = o as { publishAt?: string; eventDate?: string; meetTime?: string; capacity?: string | number; place?: string };
+    const occurrences: Occurrence[] = [];
+    for (const o of rawOcc) {
+      const oo = (o && typeof o === 'object' ? o : {}) as {
+        publishAt?: unknown;
+        eventDate?: unknown;
+        meetTime?: unknown;
+        capacity?: unknown;
+        place?: unknown;
+      };
+      const bad = validateEventField(oo);
+      if (bad) return NextResponse.json({ error: 'bad_request', message: bad }, { status: 400 });
       const cap = oo.capacity != null && String(oo.capacity).trim() !== '' ? Number(oo.capacity) : null;
       const place = typeof oo.place === 'string' ? oo.place.trim() : '';
       checkLength('장소', place, LIMITS.place);
-      return {
+      occurrences.push({
         publishAt: parseDate(oo.publishAt),
-        eventDate: oo.eventDate || null,
-        meetTime: oo.meetTime || null,
-        capacity: cap != null && Number.isInteger(cap) && cap > 0 ? cap : null,
+        eventDate: typeof oo.eventDate === 'string' && oo.eventDate ? oo.eventDate : null,
+        meetTime: typeof oo.meetTime === 'string' && oo.meetTime ? oo.meetTime : null,
+        capacity: cap,
         place: place || null,
-      };
-    });
+      });
+    }
     if (occurrences.length === 0) return NextResponse.json({ error: 'no_occurrences' }, { status: 400 });
     if (occurrences.length > MAX_OCCURRENCES) {
       return NextResponse.json({ error: 'too_many_occurrences', max: MAX_OCCURRENCES }, { status: 400 });

@@ -239,7 +239,8 @@ export async function schedulePost(db: DB, actor: Actor, id: string): Promise<Sc
   }
   if (missing.length) throw new NotReadyError(missing);
 
-  return updateStatus(db, id, { status: 'scheduled' }, actor, 'post.schedule', post);
+  // 실패(failed) 건 재시도 시 누적 실패 횟수·사유를 초기화해야 다음 1회 오류로 즉시 다시 failed 되지 않는다.
+  return updateStatus(db, id, { status: 'scheduled', retryCount: 0, failReason: null }, actor, 'post.schedule', post);
 }
 
 /** 발행 대상(due) 조회: scheduled + publish_at <= now + 15초(시계 오차·크론 경계 보정), 소량(≤limit). 발행 워커용. */
@@ -385,14 +386,19 @@ export async function markUnpublishable(db: DB, post: ScheduledPost, reason: str
 async function updateStatus(
   db: DB,
   id: string,
-  set: { status: ScheduledPost['status'] },
+  set: { status: ScheduledPost['status']; retryCount?: number; failReason?: string | null },
   actor: Actor,
   action: string,
   before: ScheduledPost
 ): Promise<ScheduledPost> {
   const [row] = await db
     .update(scheduledPosts)
-    .set({ status: set.status, updatedAt: new Date() })
+    .set({
+      status: set.status,
+      ...(set.retryCount !== undefined ? { retryCount: set.retryCount } : {}),
+      ...(set.failReason !== undefined ? { failReason: set.failReason } : {}),
+      updatedAt: new Date(),
+    })
     .where(eq(scheduledPosts.id, id))
     .returning();
   await recordAudit(

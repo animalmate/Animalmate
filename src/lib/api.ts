@@ -74,6 +74,7 @@ export function errorMessage(code: string | undefined, fallback = '오류가 발
     last_privileged: '마지막 회장단이에요. 다른 회장단을 먼저 지정한 뒤 변경해 주세요(전원 잠금 방지).',
     no_membership: '활성 멤버십이 없는 회원이에요.',
     not_found: '대상을 찾을 수 없어요.',
+    already_withdrawn: '이미 탈퇴 처리된 계정입니다.',
     bad_role: '올바르지 않은 역할입니다.',
     no_occurrences: '발행 시각(또는 봉사 일자)을 최소 1개 입력하세요.',
     // 보안 게이트 관련(서버가 거부한 이유를 사람 말로).

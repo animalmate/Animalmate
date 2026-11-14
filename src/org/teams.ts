@@ -12,6 +12,14 @@ import { deleteGuidebook } from '@/storage/guidebooks';
 export type Team = typeof teams.$inferSelect;
 export type TeamKind = 'activity' | 'functional';
 
+export class TeamNotFoundError extends Error {
+  readonly status = 404;
+  constructor(id: string) {
+    super(`team not found: ${id}`);
+    this.name = 'TeamNotFoundError';
+  }
+}
+
 function ensureBoard(actor: Actor): void {
   if (!isPrivileged(actor.role)) throw new PermissionError('role_insufficient');
 }
@@ -30,7 +38,7 @@ export async function createTeam(db: Db, actor: Actor, input: { name: string; ki
 export async function setTeamActive(db: Db, actor: Actor, id: string, isActive: boolean): Promise<Team> {
   ensureBoard(actor);
   const [row] = await db.update(teams).set({ isActive }).where(eq(teams.id, id)).returning();
-  if (!row) throw new Error('team not found');
+  if (!row) throw new TeamNotFoundError(id);
   await recordAudit(db, buildAuditEntry({ actorUserId: actor.userId, action: isActive ? 'team.activate' : 'team.deactivate', targetTable: 'teams', targetId: id, after: { isActive } }));
   return row;
 }
@@ -46,7 +54,7 @@ export async function setTeamActive(db: Db, actor: Actor, id: string, isActive: 
 export async function setTeamNoticeEditing(db: Db, actor: Actor, id: string, canEditNotice: boolean): Promise<Team> {
   ensureBoard(actor);
   const [before] = await db.select().from(teams).where(eq(teams.id, id)).limit(1);
-  if (!before) throw new Error('team not found');
+  if (!before) throw new TeamNotFoundError(id);
   const [row] = await db.update(teams).set({ canEditNotice }).where(eq(teams.id, id)).returning();
   await recordAudit(
     db,
@@ -76,6 +84,8 @@ export class TeamInUseError extends Error {
 /** 하드 삭제 — 참조가 없을 때만. 있으면 TeamInUseError(비활성화 권장). */
 export async function deleteTeam(db: Db, actor: Actor, id: string): Promise<void> {
   ensureBoard(actor);
+  const [existing] = await db.select({ id: teams.id }).from(teams).where(eq(teams.id, id)).limit(1);
+  if (!existing) throw new TeamNotFoundError(id);
   const [[ev], [rv]] = await Promise.all([
     db.select({ n: sql<number>`count(*)::int` }).from(events).where(eq(events.teamId, id)),
     db.select({ n: sql<number>`count(*)::int` }).from(scheduledPosts).where(and(eq(scheduledPosts.ownerType, 'team'), eq(scheduledPosts.ownerId, id))),

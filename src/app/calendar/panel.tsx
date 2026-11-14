@@ -88,9 +88,11 @@ export function CalendarPanel({ canEdit, manager }: { canEdit: boolean; manager:
   const load = useCallback(async (m: MonthRef) => {
     const { from, to } = monthRange(m);
     setLoading(true);
+    setError('');
     try {
       const r = await apiGet<{ schedules: ScheduleView[] }>(`/api/schedules?from=${from}&to=${to}`);
       if (r.ok) setItems(r.data.schedules ?? []);
+      else setError(errorMessage(r.data.error));
     } finally {
       setLoading(false);
     }
@@ -134,10 +136,14 @@ export function CalendarPanel({ canEdit, manager }: { canEdit: boolean; manager:
 
   async function del(id: string) {
     if (!confirm('이 일정을 지울까요? 챗봇 답변에서도 사라져요.')) return;
+    setError('');
     const r = await fetch(`/api/schedules/${id}`, { method: 'DELETE' });
     if (r.ok) {
       setDraft(null);
       void load(ref);
+    } else {
+      const body = (await r.json().catch(() => ({}))) as { error?: string; message?: string };
+      setError(body.message ?? errorMessage(body.error));
     }
   }
 
@@ -171,10 +177,11 @@ export function CalendarPanel({ canEdit, manager }: { canEdit: boolean; manager:
               <Input value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value })} placeholder="예: 학생회관 3층" />
             </Field>
           </div>
-          <Field label="공개 범위" hint="부원 공개면 부원이 챗봇으로 물었을 때 답해 줘요. 운영진 공개는 운영진·회장단에게만 답해요.">
+          <Field label="공개 범위" hint="부원 공개면 부원이 챗봇으로 물었을 때 답해 줘요. 운영진은 운영진·회장단에게만, 회장단은 회장단에게만 답해요.">
             <Select value={draft.visibility} onChange={(e) => setDraft({ ...draft, visibility: e.target.value as Visibility })}>
               <option value="member">부원·운영진 공개</option>
               <option value="staff">운영진 공개</option>
+              <option value="board">회장단 공개</option>
             </Select>
           </Field>
           <Field label="세부사항" hint="준비물·회비·집합 방법처럼 부원이 물어볼 만한 것을 적어요. 챗봇이 이 내용으로 답해요.">
@@ -249,6 +256,8 @@ export function CalendarPanel({ canEdit, manager }: { canEdit: boolean; manager:
           </Button>
         ) : null}
       </div>
+
+      <ErrorText>{error}</ErrorText>
 
       <Card className="space-y-2">
         <div className="grid grid-cols-7 gap-1 text-center text-[12px] font-semibold">

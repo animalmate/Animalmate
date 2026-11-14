@@ -137,4 +137,16 @@ ${BOARD_URL}`);
 
 ${BOARD_URL}`);
   });
+
+  it('값 안에 {간결_날짜}·{게시판_url}·$$ 같은 토큰이 있어도 한 번만 치환한다', () => {
+    const text = buildKakaoNotice({
+      teamName: '{간결_날짜} $&팀',
+      eventDate: '2026-08-08',
+      place: '{게시판_url} 보호소',
+      boardUrl: BOARD_URL,
+    });
+    expect(text).toContain('안녕하세요, {간결_날짜} $&팀 팀장단입니다.');
+    expect(text).toContain('8/8(토) {게시판_url} 보호소 봉사 공지 업로드 되었습니다.');
+    expect(text.endsWith(BOARD_URL)).toBe(true);
+  });
 });

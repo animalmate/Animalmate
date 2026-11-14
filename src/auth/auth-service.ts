@@ -4,7 +4,7 @@
 import { and, eq } from 'drizzle-orm';
 import { users, memberships, teamMembers, teams as teamsTable } from '@/db/schema';
 import type { Db, Database } from '@/db/types';
-import type { Actor, ActorTeam, Role } from '@/auth/permissions';
+import { ROLE_RANK, type Actor, type ActorTeam, type Role } from '@/auth/permissions';
 import { validateJoinCode } from './join-codes';
 import { createEmailCode, verifyEmailCode, CooldownError } from './otp';
 import { signSession } from './session';
@@ -32,7 +32,6 @@ export interface AuthCtx {
 // 주소 형식 판단은 `@/lib/email` 하나만 본다 — 여기와 지원서 접수에 각각 정규식을 두면
 // 언젠가 한쪽만 고쳐지고, 그때 새는 것은 메일 발송 경로다(그 파일 머리 주석).
 const norm = normalizeEmail;
-const ROLE_RANK: Record<Role, number> = { member: 0, staff: 1, board: 2, sysadmin: 2 };
 
 function fmtDate(d: Date): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
@@ -233,19 +232,21 @@ export async function loadActor(db: DB, userId: string, sessionVersion?: number)
   let role: Role = 'member';
   for (const r of ms) if (ROLE_RANK[r.role] > ROLE_RANK[role]) role = r.role;
   const membershipActive = ms.length > 0;
-  // 비활성 팀은 권한도 접힌 것으로 본다 — 팀을 비활성화해도 team_members 행은 남기 때문에,
-  // 플래그만 보면 해체한 팀이 공고 편집 권한을 계속 들고 있게 된다.
+  // 비활성 팀은 권한·소속 모두 접힌 것으로 본다 — 팀을 비활성화해도 team_members 행은 남기 때문에,
+  // 그대로 두면 해체한 팀의 팀원이 팀 소유 리소스 조회·공고 편집 권한을 계속 들고 있게 된다.
   //
   // 같은 이유로 **멤버십이 꺼진 계정은 팀 소속을 통째로 비운다.** 비활성화·장기 미접속 만료는
   // memberships 만 내리고 team_members 는 남긴다 — 그래서 전직 팀장이 다시 로그인하면
   // 가이드북 관리 화면(확인 전 본문 포함)이 그대로 열렸다(2026-10-17 보안 감사). 쓰기는 authorize 가
   // membershipActive 로 막지만 팀 소속으로 판단하는 **읽기**는 거기를 지나지 않는다.
   const teams: ActorTeam[] = membershipActive
-    ? tms.map((t) => ({
-        teamId: t.teamId,
-        position: t.position,
-        canEditNotice: t.canEditNotice && t.teamActive,
-      }))
+    ? tms
+        .filter((t) => t.teamActive)
+        .map((t) => ({
+          teamId: t.teamId,
+          position: t.position,
+          canEditNotice: t.canEditNotice,
+        }))
     : [];
   return { userId, name: u.name, role, membershipActive, teams };
 }

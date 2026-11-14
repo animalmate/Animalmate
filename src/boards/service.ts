@@ -38,6 +38,15 @@ export class BoardExistsError extends Error {
   }
 }
 
+/** 등록되지 않은 menuid 조회·수정·삭제 시도. 라우트에서 404 로 매핑. */
+export class BoardNotFoundError extends Error {
+  readonly status = 404;
+  constructor(readonly menuid: number) {
+    super(`board not found: menuid=${menuid}`);
+    this.name = 'BoardNotFoundError';
+  }
+}
+
 const REGISTRY = { kind: 'board.registry' } as const;
 
 /** 게시판 목록(기본: 전체, activeOnly=true 면 활성만). menuid 오름차순. */
@@ -94,16 +103,16 @@ export async function createBoard(db: DB, actor: Actor, input: CreateBoardInput)
   return row!;
 }
 
-/** 게시판 수정(회장단 전용). 이전값 조회 → 권한 검사 → 수정 → before→after audit. */
+/** 게시판 수정(회장단 전용). 권한 검사 → 이전값 조회 → 수정 → before→after audit. */
 export async function updateBoard(
   db: DB,
   actor: Actor,
   menuid: number,
   patch: UpdateBoardPatch
 ): Promise<Board> {
-  const before = await getBoard(db, menuid);
-  if (!before) throw new Error(`board not found: menuid=${menuid}`);
   requireAuthorized(actor, REGISTRY);
+  const before = await getBoard(db, menuid);
+  if (!before) throw new BoardNotFoundError(menuid);
 
   const [row] = await db
     .update(boards)
@@ -133,9 +142,9 @@ export async function updateBoard(
  * 게시판 삭제(회장단 전용) = 소프트 삭제(is_active=false). 하드 삭제는 FK·이력 때문에 하지 않는다.
  */
 export async function deleteBoard(db: DB, actor: Actor, menuid: number): Promise<Board> {
-  const before = await getBoard(db, menuid);
-  if (!before) throw new Error(`board not found: menuid=${menuid}`);
   requireAuthorized(actor, REGISTRY);
+  const before = await getBoard(db, menuid);
+  if (!before) throw new BoardNotFoundError(menuid);
 
   const [row] = await db
     .update(boards)

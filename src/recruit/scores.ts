@@ -4,10 +4,19 @@
 import { db } from '../db/client';
 import { recruitScores, recruitApplicants } from '../db/schema';
 import { eq, and } from 'drizzle-orm';
-import { nextStatusOnScoreChange, RecruitStatus } from './status';
+import { nextStatusOnScoreChange, scoresLocked, RecruitStatus } from './status';
 import { validateScore } from './score-rules';
 
 export { validateScore };
+
+/** 최종 결과가 이미 확정되어 채점을 바꿀 수 없을 때(트랜잭션 내 원자적 검증). */
+export class ScoresLockedError extends Error {
+  readonly status = 409;
+  constructor() {
+    super('최종 결과가 확정된 지원자는 점수를 바꿀 수 없습니다.');
+    this.name = 'ScoresLockedError';
+  }
+}
 
 /**
  * 점수를 저장하고 **그 결과 지원자의 상태**를 돌려준다(면접 단계만 상태가 바뀐다).
@@ -27,6 +36,16 @@ export async function recordScore(
   }
 
   return db.transaction(async (tx) => {
+    // 0. 지원자 행을 잠그고 최종 확정 여부를 트랜잭션 안에서 다시 확인한다(TOCTOU 방지).
+    const [app] = await tx
+      .select({ status: recruitApplicants.status })
+      .from(recruitApplicants)
+      .where(eq(recruitApplicants.id, applicantId))
+      .for('update');
+    if (app && scoresLocked(app.status as RecruitStatus)) {
+      throw new ScoresLockedError();
+    }
+
     // 1. 점수 UPSERT (UNIQUE: applicantId, scorerUserId, stage)
     await tx
       .insert(recruitScores)
@@ -48,14 +67,7 @@ export async function recordScore(
       });
 
     // 2. 면접 단계일 경우 자동 상태 전이 처리
-    if (stage !== 'interview') return { applicantStatus: null };
-
-    const [app] = await tx
-      .select({ status: recruitApplicants.status })
-      .from(recruitApplicants)
-      .where(eq(recruitApplicants.id, applicantId));
-
-    if (!app) return { applicantStatus: null };
+    if (stage !== 'interview' || !app) return { applicantStatus: null };
 
     const interviewScores = await tx
       .select({ id: recruitScores.id })
@@ -95,6 +107,15 @@ export async function deleteScore(
   stage: 'document' | 'interview'
 ): Promise<{ applicantStatus: RecruitStatus | null }> {
   return db.transaction(async (tx) => {
+    const [app] = await tx
+      .select({ status: recruitApplicants.status })
+      .from(recruitApplicants)
+      .where(eq(recruitApplicants.id, applicantId))
+      .for('update');
+    if (app && scoresLocked(app.status as RecruitStatus)) {
+      throw new ScoresLockedError();
+    }
+
     await tx
       .delete(recruitScores)
       .where(
@@ -105,14 +126,7 @@ export async function deleteScore(
         )
       );
 
-    if (stage !== 'interview') return { applicantStatus: null };
-
-    const [app] = await tx
-      .select({ status: recruitApplicants.status })
-      .from(recruitApplicants)
-      .where(eq(recruitApplicants.id, applicantId));
-
-    if (!app) return { applicantStatus: null };
+    if (stage !== 'interview' || !app) return { applicantStatus: null };
 
     const interviewScores = await tx
       .select({ id: recruitScores.id })

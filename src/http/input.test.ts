@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkLength, parseDate, InputTooLongError, LIMITS } from './input';
+import { checkLength, parseDate, validateEventField, InputTooLongError, LIMITS } from './input';
 
 describe('checkLength', () => {
   it('한도 이내면 통과', () => {
@@ -43,5 +43,34 @@ describe('parseDate', () => {
     expect(parseDate('내일쯤')).toBeNull();
     expect(parseDate('2026-13-45')).toBeNull();
     expect(parseDate({})).toBeNull();
+  });
+});
+
+describe('validateEventField', () => {
+  it('유효한 날짜·시각·정원은 통과한다', () => {
+    expect(validateEventField({ eventDate: '2026-08-15', meetTime: '10:00', capacity: 12 })).toBeNull();
+    expect(validateEventField({ eventDate: '', meetTime: '', capacity: '' })).toBeNull();
+    expect(validateEventField({ eventDate: null, meetTime: null, capacity: null })).toBeNull();
+  });
+
+  it('잘못된 날짜 형식이나 존재하지 않는 달력 날짜를 거부한다', () => {
+    expect(validateEventField({ eventDate: 'dddd-dd-dd' })).not.toBeNull();
+    expect(validateEventField({ eventDate: '2026-02-30' })).not.toBeNull();
+    expect(validateEventField({ eventDate: '2026-8-5' })).not.toBeNull();
+  });
+
+  it('잘못된 시각 형식이나 범위 밖 시각을 거부한다', () => {
+    expect(validateEventField({ meetTime: 'dd:dd' })).not.toBeNull();
+    expect(validateEventField({ meetTime: '24:00' })).not.toBeNull();
+    expect(validateEventField({ meetTime: '10:60' })).not.toBeNull();
+  });
+
+  it('범위 밖이거나 비정상 타입의 정원을 거부한다', () => {
+    expect(validateEventField({ capacity: 0 })).not.toBeNull();
+    expect(validateEventField({ capacity: -1 })).not.toBeNull();
+    expect(validateEventField({ capacity: 10_001 })).not.toBeNull();
+    expect(validateEventField({ capacity: 1.5 })).not.toBeNull();
+    expect(validateEventField({ capacity: true })).not.toBeNull();
+    expect(validateEventField({ capacity: [5] })).not.toBeNull();
   });
 });

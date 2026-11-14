@@ -50,7 +50,10 @@ export function usedPlaceholders(
   post: { title: string; contentMd: string },
   vars: Record<string, string>
 ): UsedPlaceholder[] {
-  return placeholderKeys(post.title, post.contentMd).map((key) => ({ key, value: vars[key] ?? null }));
+  return placeholderKeys(post.title, post.contentMd).map((key) => ({
+    key,
+    value: Object.hasOwn(vars, key) ? vars[key]! : null,
+  }));
 }
 
 /** 제목·본문에 변수를 적용하고 남은 미치환 키를 함께 돌려준다(순수). */

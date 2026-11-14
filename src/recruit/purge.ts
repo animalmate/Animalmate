@@ -24,7 +24,8 @@ export async function purgeCohortApplicants(cohortId: string, actorUserId: strin
     const [cohort] = await tx
       .select({ id: recruitCohorts.id, label: recruitCohorts.label, archivedStats: recruitCohorts.archivedStats })
       .from(recruitCohorts)
-      .where(eq(recruitCohorts.id, cohortId));
+      .where(eq(recruitCohorts.id, cohortId))
+      .for('update');
 
     const blocked = purgeBlockReason(cohort);
     if (blocked) throw new PurgeNotAllowedError(blocked);
@@ -61,10 +62,11 @@ export async function purgeCohortApplicants(cohortId: string, actorUserId: strin
       purgedAt: new Date().toISOString(),
     };
 
-    // 2. 기수 테이블 closedAt 및 archivedStats 갱신
+    // 2. 기수 테이블 isClosed, closedAt 및 archivedStats 갱신(파기한 기수는 공개 접수·공고도 자동 마감)
     await tx
       .update(recruitCohorts)
       .set({
+        isClosed: true,
         closedAt: new Date(),
         archivedStats,
       })

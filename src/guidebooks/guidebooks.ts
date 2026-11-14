@@ -201,7 +201,7 @@ export async function registerUpload(
     failReason = e instanceof Error ? e.message : '텍스트를 뽑는 중 오류가 났습니다.';
   }
 
-  // ③ 결과를 덮어쓴다.
+  // ③ 결과를 덮어쓴다. 추출 중 다른 사람이 새 파일을 올렸거나 삭제됐다면(storagePath 불일치) 덮어쓰지 않는다.
   const [row] = await db
     .update(teamGuidebooks)
     .set({
@@ -210,8 +210,11 @@ export async function registerUpload(
       failReason,
       updatedAt: new Date(),
     })
-    .where(eq(teamGuidebooks.teamId, input.teamId))
+    .where(and(eq(teamGuidebooks.teamId, input.teamId), eq(teamGuidebooks.storagePath, input.path)))
     .returning();
+  if (!row) {
+    throw new GuidebookRejectedError('텍스트 추출 중 새 가이드북으로 교체되거나 삭제되어 업로드를 반영하지 않았습니다.');
+  }
 
   await recordAudit(
     db,
@@ -219,14 +222,14 @@ export async function registerUpload(
       actorUserId: actor.userId,
       action: 'guidebook.upload',
       targetTable: 'team_guidebooks',
-      targetId: row!.id,
+      targetId: row.id,
       before: before ? { fileName: before.fileName } : null,
       after: { teamId: input.teamId, fileName: base.fileName, bytes, extracted: pendingText !== null },
       override: decision.override,
     })
   );
 
-  return { guidebook: row!, pendingText, failReason };
+  return { guidebook: row, pendingText, failReason };
 }
 
 // ── 3단계: 확인 → 챗봇 반영 ────────────────────────────────────────────

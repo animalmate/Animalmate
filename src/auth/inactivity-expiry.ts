@@ -11,10 +11,11 @@
 //
 // 크론은 시스템 행위라 actor 가 없다(actorUserId=null).
 
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db } from '@/db/types';
 import { memberships, users } from '@/db/schema';
 import { isPrivileged, type Role } from './permissions';
+import { lockMembershipChanges } from './members';
 import { buildAuditEntry, recordAudit } from './audit';
 import { privilegedAlertRecipients } from './operators';
 import { defaultMailer, type Mailer } from './mailer';
@@ -56,6 +57,34 @@ export function wouldOrphanConsole(activePrivileged: number, lapsingPrivileged: 
   return lapsingPrivileged > 0 && activePrivileged - lapsingPrivileged <= 0;
 }
 
+/**
+ * 이번에 내릴 대상 중 **마지막 sysadmin 을 빼야 하는가**(순수).
+ *
+ * `board` 가 남아 있어 콘솔 전체는 잠기지 않더라도, `sysadmin` 이 0 명이 되면 sysadmin 임명·회수·
+ * 비활성화 등 sysadmin 전용 권한을 아무도 되돌릴 수 없다(DB 직접 수정 필요).
+ */
+export function wouldOrphanSysadmin(activeSysadmin: number, lapsingSysadmin: number): boolean {
+  return lapsingSysadmin > 0 && activeSysadmin - lapsingSysadmin <= 0;
+}
+
+/** 만료 후보 중 콘솔·sysadmin 잠금 방지를 위해 남길 대상과 실제 만료 대상을 나눈다(순수). */
+export function planInactivityExpiry<T extends { userId: string; role: string }>(
+  lapsed: T[],
+  activePrivileged: number,
+  activeSysadmin: number
+): { toExpire: T[]; keptToAvoidLockout: number } {
+  const lapsingPrivilegedUsers = new Set(lapsed.filter((l) => isPrivileged(l.role as Role)).map((l) => l.userId));
+  const lapsingSysadminUsers = new Set(lapsed.filter((l) => l.role === 'sysadmin').map((l) => l.userId));
+
+  let toExpire = lapsed;
+  if (wouldOrphanConsole(activePrivileged, lapsingPrivilegedUsers.size)) {
+    toExpire = lapsed.filter((l) => !isPrivileged(l.role as Role));
+  } else if (wouldOrphanSysadmin(activeSysadmin, lapsingSysadminUsers.size)) {
+    toExpire = lapsed.filter((l) => l.role !== 'sysadmin');
+  }
+  return { toExpire, keptToAvoidLockout: lapsed.length - toExpire.length };
+}
+
 export interface InactivityExpirySummary {
   checkedAt: string;
   limitDays: number;
@@ -94,52 +123,56 @@ export async function expireInactiveMemberships(
 
   const cutoff = new Date(now.getTime() - limitDays * DAY_MS);
 
-  // 탈퇴 계정은 이미 멤버십이 expired 라 걸리지 않지만, 명시적으로 제외해 의도를 드러낸다.
-  const candidates = await db
-    .select({
-      membershipId: memberships.id,
-      userId: memberships.userId,
-      role: memberships.role,
-      lastSeenAt: users.lastSeenAt,
-      createdAt: users.createdAt,
-    })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    // raw SQL 조각에는 Date 를 그대로 넘기지 않는다 — 드라이버가 타입 정보를 못 받아
-    // "string argument must be of type string" 으로 죽는다. ISO 문자열 + 명시 캐스트로 넘긴다.
-    .where(
-      and(
-        eq(memberships.status, 'active'),
-        sql`coalesce(${users.lastSeenAt}, ${users.createdAt}) < ${cutoff.toISOString()}::timestamptz`
-      )
-    );
+  const result = await db.transaction(async (tx) => {
+    await lockMembershipChanges(tx);
 
-  const lapsed = candidates.filter((c) => isInactive(c.lastSeenAt, c.createdAt, now, limitDays));
+    // 탈퇴 계정은 명시적으로 제외해 비정상 데이터여도 건드리지 않는다.
+    const candidates = await tx
+      .select({
+        membershipId: memberships.id,
+        userId: memberships.userId,
+        role: memberships.role,
+        lastSeenAt: users.lastSeenAt,
+        createdAt: users.createdAt,
+      })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      // raw SQL 조각에는 Date 를 그대로 넘기지 않는다 — 드라이버가 타입 정보를 못 받아
+      // "string argument must be of type string" 으로 죽는다. ISO 문자열 + 명시 캐스트로 넘긴다.
+      .where(
+        and(
+          isNull(users.withdrawnAt),
+          eq(memberships.status, 'active'),
+          sql`coalesce(${users.lastSeenAt}, ${users.createdAt}) < ${cutoff.toISOString()}::timestamptz`
+        )
+      );
 
-  // 콘솔 잠금 방지 — 이번에 내리면 권한자가 0 이 되는지 본다.
-  const [privRow] = await db
-    .select({ n: sql<number>`count(distinct ${memberships.userId})::int` })
-    .from(memberships)
-    .where(and(eq(memberships.status, 'active'), inArray(memberships.role, ['board', 'sysadmin'])));
-  const activePrivileged = privRow?.n ?? 0;
-  const lapsingPrivilegedUsers = new Set(lapsed.filter((l) => isPrivileged(l.role as Role)).map((l) => l.userId));
+    const lapsed = candidates.filter((c) => isInactive(c.lastSeenAt, c.createdAt, now, limitDays));
 
-  let toExpire = lapsed;
-  if (wouldOrphanConsole(activePrivileged, lapsingPrivilegedUsers.size)) {
-    toExpire = lapsed.filter((l) => !isPrivileged(l.role as Role));
-    summary.keptToAvoidLockout = lapsed.length - toExpire.length;
-  }
+    // 콘솔·sysadmin 잠금 방지 — 이번에 내리면 권한자/시스템관리자가 0 이 되는지 본다.
+    const [[privRow], [sysRow]] = await Promise.all([
+      tx
+        .select({ n: sql<number>`count(distinct ${memberships.userId})::int` })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(and(eq(memberships.status, 'active'), isNull(users.withdrawnAt), inArray(memberships.role, ['board', 'sysadmin']))),
+      tx
+        .select({ n: sql<number>`count(distinct ${memberships.userId})::int` })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(and(eq(memberships.status, 'active'), isNull(users.withdrawnAt), eq(memberships.role, 'sysadmin'))),
+    ]);
+    const activePrivileged = privRow?.n ?? 0;
+    const activeSysadmin = sysRow?.n ?? 0;
 
-  if (toExpire.length === 0) {
-    if (summary.keptToAvoidLockout > 0) await alertLockoutAvoided(db, summary, deps);
-    await recordSummary(db, summary);
-    return summary;
-  }
+    const { toExpire, keptToAvoidLockout } = planInactivityExpiry(lapsed, activePrivileged, activeSysadmin);
+    if (toExpire.length === 0) {
+      return { expired: 0, usersRevoked: 0, keptToAvoidLockout };
+    }
 
-  const ids = toExpire.map((m) => m.membershipId);
-  const userIds = [...new Set(toExpire.map((m) => m.userId))];
+    const ids = toExpire.map((m) => m.membershipId);
+    const userIds = [...new Set(toExpire.map((m) => m.userId))];
 
-  await db.transaction(async (tx) => {
     await tx.update(memberships).set({ status: 'expired' }).where(inArray(memberships.id, ids));
 
     // 이미 열려 있는 세션도 끊는다. 권한은 매 요청 DB 에서 읽지만, 세대 번호를 올려야
@@ -165,10 +198,13 @@ export async function expireInactiveMemberships(
         })
       );
     }
+
+    return { expired: toExpire.length, usersRevoked: userIds.length, keptToAvoidLockout };
   });
 
-  summary.expired = toExpire.length;
-  summary.usersRevoked = userIds.length;
+  summary.expired = result.expired;
+  summary.usersRevoked = result.usersRevoked;
+  summary.keptToAvoidLockout = result.keptToAvoidLockout;
 
   if (summary.keptToAvoidLockout > 0) await alertLockoutAvoided(db, summary, deps);
   await recordSummary(db, summary);

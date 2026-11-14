@@ -26,6 +26,7 @@ export function BoardsPanel() {
     try {
       const r = await apiGet<{ boards: Board[] }>('/api/boards');
       if (r.ok) setBoards(r.data.boards ?? []);
+      else setError(errorMessage(r.data.error));
     } finally {
       setLoading(false);
     }

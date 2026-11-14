@@ -61,6 +61,7 @@ export function DocumentsPanel() {
     try {
       const r = await apiGet<{ documents: DocRow[] }>('/api/documents');
       if (r.ok) setDocs(r.data.documents ?? []);
+      else setError(errorMessage(r.data.error));
     } finally {
       setLoading(false);
     }
@@ -103,10 +104,7 @@ export function DocumentsPanel() {
       return;
     }
     if (!r.ok) {
-      // 임베딩 실패는 진단 사유(detail)를 함께 보여준다(설정/키/모델 원인 구분 — 운영진 전용 화면).
-      const detail = (r.data as { detail?: string }).detail;
-      const base = errorMessage(r.data.error);
-      return setError(r.data.error === 'embed_failed' && detail ? `${base}\n[원인] ${detail}` : base);
+      return setError(errorMessage(r.data.error));
     }
     setDraft(null);
     void load();
@@ -114,11 +112,15 @@ export function DocumentsPanel() {
 
   async function del(id: string) {
     if (!confirm('이 문서를 삭제할까요? 챗봇 검색에서도 사라져요.')) return;
+    setError('');
     const r = await fetch(`/api/documents/${id}`, { method: 'DELETE' });
-    if (r.ok) {
-      if (draft?.id === id) setDraft(null);
-      void load();
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      setError(errorMessage(d.error, d.message));
+      return;
     }
+    if (draft?.id === id) setDraft(null);
+    void load();
   }
 
   // ── 에디터 ──────────────────────────────────────────────────────────
@@ -226,6 +228,8 @@ export function DocumentsPanel() {
           </button>
         ))}
       </div>
+
+      {error ? <ErrorText>{error}</ErrorText> : null}
 
       {loading ? (
         <Card>

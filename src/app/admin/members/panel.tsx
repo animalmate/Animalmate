@@ -40,18 +40,23 @@ export function MembersPanel({ isSysadmin, selfUserId }: { isSysadmin: boolean; 
     ]);
     setLoading(false);
     if (m.ok) setMembers(m.data.members ?? []);
-    else setError(errorMessage(m.data.error));
     if (t.ok) setTeams(t.data.teams ?? []);
+    if (!m.ok) setError(errorMessage(m.data.error));
+    else if (!t.ok) setError(errorMessage(t.data.error));
   }
   useEffect(() => {
     void load();
   }, []);
 
-  async function patchMember(id: string, body: Record<string, unknown>) {
+  async function patchMember(id: string, body: Record<string, unknown>): Promise<boolean> {
     setError('');
     const r = await apiPost(`/api/admin/members/${id}`, body, 'PATCH');
-    if (!r.ok) return setError(errorMessage(r.data.error));
+    if (!r.ok) {
+      setError(errorMessage(r.data.error));
+      return false;
+    }
     await load();
+    return true;
   }
 
   /**
@@ -205,7 +210,7 @@ function MemberCard({
   teams: Team[];
   isSelf: boolean;
   isSysadmin: boolean;
-  onPatch: (body: Record<string, unknown>) => void;
+  onPatch: (body: Record<string, unknown>) => Promise<boolean>;
   onWithdraw: () => void;
 }) {
   const [confirmRevoke, setConfirmRevoke] = useState(false);
@@ -277,14 +282,31 @@ function TeamAssign({
 }: {
   current: UserTeam | undefined;
   teams: Team[];
-  onSave: (assignments: { teamId: string; position: string; label: string }[]) => void;
+  onSave: (assignments: { teamId: string; position: string; label: string }[]) => Promise<boolean>;
 }) {
   const [teamId, setTeamId] = useState(current?.teamId ?? '');
-  const [position, setPosition] = useState(current?.position ?? 'leader');
+  const [position, setPosition] = useState<'leader' | 'member'>(current?.position ?? 'leader');
   const [label, setLabel] = useState(current?.label ?? '');
   const active = teams.filter((t) => t.isActive || t.id === teamId);
 
-  const commit = (t: string, p: string, l: string) => onSave(t ? [{ teamId: t, position: p, label: p === 'leader' ? l.trim() : '' }] : []);
+  const commit = async (
+    next: { teamId: string; position: 'leader' | 'member'; label: string },
+    fallback: { teamId: string; position: 'leader' | 'member'; label: string }
+  ) => {
+    setTeamId(next.teamId);
+    setPosition(next.position);
+    setLabel(next.label);
+    const ok = await onSave(
+      next.teamId
+        ? [{ teamId: next.teamId, position: next.position, label: next.position === 'leader' ? next.label.trim() : '' }]
+        : []
+    );
+    if (!ok) {
+      setTeamId(fallback.teamId);
+      setPosition(fallback.position);
+      setLabel(fallback.label);
+    }
+  };
 
   return (
     <div className="flex flex-wrap items-end gap-2 rounded-xl bg-cream-100 p-3">
@@ -293,8 +315,10 @@ function TeamAssign({
           <Select
             value={teamId}
             onChange={(e) => {
-              setTeamId(e.target.value);
-              commit(e.target.value, position, label);
+              void commit(
+                { teamId: e.target.value, position, label },
+                { teamId, position, label }
+              );
             }}
           >
             <option value="">소속 없음</option>
@@ -313,8 +337,10 @@ function TeamAssign({
               value={position}
               onChange={(e) => {
                 const p = e.target.value as 'leader' | 'member';
-                setPosition(p);
-                commit(teamId, p, label);
+                void commit(
+                  { teamId, position: p, label },
+                  { teamId, position, label }
+                );
               }}
             >
               <option value="leader">팀장단</option>
@@ -329,7 +355,16 @@ function TeamAssign({
             <Input
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              onBlur={() => commit(teamId, position, label)}
+              onBlur={() => {
+                void commit(
+                  { teamId, position, label },
+                  {
+                    teamId: current?.teamId ?? '',
+                    position: current?.position ?? 'leader',
+                    label: current?.label ?? '',
+                  }
+                );
+              }}
               placeholder="팀장"
             />
           </Field>
@@ -434,7 +469,13 @@ function TeamsSection({ teams, onChange, onError }: { teams: Team[]; onChange: (
                   <SecondaryButton onClick={() => removeTeam(t)}>삭제</SecondaryButton>
                 </span>
               </div>
-              {t.kind === 'activity' ? <ManualLeadersEditor team={t} onSave={(leaders) => patchTeam(t.id, { leaders })} /> : null}
+              {t.kind === 'activity' ? (
+                <ManualLeadersEditor
+                  key={`${t.id}:${JSON.stringify(t.leaders ?? [])}`}
+                  team={t}
+                  onSave={(leaders) => patchTeam(t.id, { leaders })}
+                />
+              ) : null}
             </Card>
           ))}
           <InfoText>

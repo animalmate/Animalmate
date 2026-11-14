@@ -12,7 +12,7 @@ import { getCurrentActor } from '@/auth/current-user';
 import { postFlashMessage, cancelFlashSignup, FlashInputError } from '@/flash/flash';
 import { PermissionError } from '@/auth/guard';
 import { consumeRateLimit, RULES, RateLimitError } from '@/http/rate-limit';
-import { internalError } from '@/http/errors';
+import { internalError, membershipInactive } from '@/http/errors';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,6 +20,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!actor.membershipActive) return membershipInactive();
   const { id } = await ctx.params;
   try {
     await consumeRateLimit(db, RULES.flashMessage, actor.userId);
@@ -30,7 +31,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (e instanceof RateLimitError) {
       return NextResponse.json({ error: 'rate_limited', retryAfter: e.retryAfter }, { status: 429 });
     }
-    if (e instanceof PermissionError) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (e instanceof PermissionError) {
+      return e.reason === 'membership_inactive'
+        ? membershipInactive()
+        : NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    }
     if (e instanceof FlashInputError) return NextResponse.json({ error: 'bad_input', message: e.message }, { status: 400 });
     return internalError('POST /api/flash-signups/[id]', e);
   }
@@ -39,12 +44,17 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!actor.membershipActive) return membershipInactive();
   const { id } = await ctx.params;
   try {
     await cancelFlashSignup(db, actor, id);
     return NextResponse.json({ ok: true });
   } catch (e) {
-    if (e instanceof PermissionError) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (e instanceof PermissionError) {
+      return e.reason === 'membership_inactive'
+        ? membershipInactive()
+        : NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    }
     if (e instanceof FlashInputError) return NextResponse.json({ error: 'bad_input', message: e.message }, { status: 400 });
     return internalError('DELETE /api/flash-signups/[id]', e);
   }

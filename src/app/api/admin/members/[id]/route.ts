@@ -13,6 +13,18 @@ import { InputTooLongError } from '@/http/input';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+function memberStatus(code: MemberError['code']): number {
+  if (code === 'not_found') return 404;
+  if (code === 'already_withdrawn') return 409;
+  return 400;
+}
+
+function teamMemberStatus(code: TeamMemberError['code']): number {
+  if (code === 'team_not_found' || code === 'user_not_found') return 404;
+  if (code === 'already_withdrawn') return 409;
+  return 400;
+}
+
 // 회원 역할 지정 / 활성 토글 — 회장단·시스템관리자 전용(서비스에서 에스컬레이션 방지 재검증).
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
   const actor = await getCurrentActor();
@@ -41,8 +53,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     return NextResponse.json({ error: 'bad_request' }, { status: 400 });
   } catch (e) {
     if (e instanceof PermissionError) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-    if (e instanceof MemberError) return NextResponse.json({ error: e.code }, { status: 400 });
-    if (e instanceof TeamMemberError) return NextResponse.json({ error: e.code }, { status: 400 });
+    if (e instanceof MemberError) return NextResponse.json({ error: e.code }, { status: memberStatus(e.code) });
+    if (e instanceof TeamMemberError) return NextResponse.json({ error: e.code }, { status: teamMemberStatus(e.code) });
     if (e instanceof InputTooLongError) return NextResponse.json({ error: 'too_long', field: e.field, max: e.max }, { status: 400 });
     return internalError('PATCH /api/admin/members/[id]', e);
   }
@@ -71,7 +83,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
     return NextResponse.json({ ok: true });
   } catch (e) {
     if (e instanceof PermissionError) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-    if (e instanceof MemberError) return NextResponse.json({ error: e.code }, { status: 400 });
+    if (e instanceof MemberError) return NextResponse.json({ error: e.code }, { status: memberStatus(e.code) });
     return internalError('DELETE /api/admin/members/[id]', e);
   }
 }

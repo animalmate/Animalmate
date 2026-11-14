@@ -176,13 +176,17 @@ export async function sendGapReport(db: Db, deps: GapReportDeps = {}): Promise<G
   if (!isReportDue(lastSentOn, now)) return { skipped: true, sent: false, questions: 0, total: 0 };
 
   const report = await getGapReport(db, reportSince(lastSentOn, now));
-  await setSettingSystem(db, GAP_REPORT_SENT_ON, kstDay(now));
-  if (report.items.length === 0) return { skipped: false, sent: false, questions: 0, total: 0 };
+  if (report.items.length === 0) {
+    await setSettingSystem(db, GAP_REPORT_SENT_ON, kstDay(now));
+    return { skipped: false, sent: false, questions: 0, total: 0 };
+  }
 
   const to = deps.recipients ? await deps.recipients() : await boardEmails(db);
   if (to.length === 0) return { skipped: false, sent: false, questions: report.items.length, total: report.total };
 
   const { subject, text } = buildGapMail(report);
   await (deps.mailer ?? defaultMailer()).send({ to, subject, text });
+  // 메일 전송이 실제로 성공한 뒤에만 발송일을 기록해, 일시적 SMTP 장애 시 다음 날 재시도할 수 있게 한다.
+  await setSettingSystem(db, GAP_REPORT_SENT_ON, kstDay(now));
   return { skipped: false, sent: true, questions: report.items.length, total: report.total };
 }

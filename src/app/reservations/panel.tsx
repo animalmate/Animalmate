@@ -31,7 +31,8 @@ interface Reservation {
 function fmt(iso: string | null): string {
   if (!iso) return '업로드 시각 미정';
   const d = new Date(iso);
-  return d.toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
+  if (Number.isNaN(d.getTime())) return '업로드 시각 미정';
+  return d.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' });
 }
 
 interface Team {
@@ -263,9 +264,13 @@ export function ReservationsPanel() {
                   <div className="rounded-md bg-cream-100 p-2 text-sm">
                     업로드 완료 —{' '}
                     {r.cafeArticleUrl ? (
-                      <a className="underline" href={r.cafeArticleUrl} target="_blank" rel="noreferrer">
-                        카페 글 보기
-                      </a>
+                      /^https?:\/\//i.test(r.cafeArticleUrl) ? (
+                        <a className="underline" href={r.cafeArticleUrl} target="_blank" rel="noreferrer">
+                          카페 글 보기
+                        </a>
+                      ) : (
+                        <span className="text-ink-600">{r.cafeArticleUrl}</span>
+                      )
                     ) : (
                       '카페 링크 대기'
                     )}
@@ -277,10 +282,10 @@ export function ReservationsPanel() {
                   <PreviewButton onClick={() => void openPreview(r)} />
                   {/* 카톡 공지는 **올라가기 전에** 걸어 두는 것이다. 이미 나갔거나(published) 실패한
                       건에는 걸 예약이 없으므로 숨긴다 — 발행 완료 건에는 위에 실제 글 링크가 뜬다. */}
-                  {r.status !== 'published' && r.status !== 'failed' ? (
+                  {r.status !== 'published' && r.status !== 'publishing' && r.status !== 'failed' ? (
                     <SecondaryButton onClick={() => setKakao(r)}>카카오톡 공지 예약</SecondaryButton>
                   ) : null}
-                  {r.status !== 'published' ? (
+                  {r.status !== 'published' && r.status !== 'publishing' ? (
                     <>
                       <a href={`/reservations/${r.id}/edit`}>
                         <SecondaryButton>수정</SecondaryButton>

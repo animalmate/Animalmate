@@ -18,6 +18,7 @@ import {
 } from '@/recruit/applicants';
 import { getSlotById, listSlotsByCohort } from '@/recruit/slots';
 import { canTransition, canMarkAttendance, type RecruitStatus } from '@/recruit/status';
+import { normalizeInterviewLink } from '@/recruit/interview-link';
 import { parseReviewMark } from '@/recruit/review-marks';
 import { internalError } from '@/http/errors';
 import { recordAudit, buildAuditEntry } from '@/auth/audit';
@@ -230,11 +231,32 @@ export async function PATCH(req: Request): Promise<Response> {
 
     if (action === 'assign_slot') {
       if (!id) return NextResponse.json({ error: 'missing_id' }, { status: 400 });
-      if (interviewLink != null && (typeof interviewLink !== 'string' || interviewLink.length > MAX_INTERVIEW_LINK)) {
-        return tooLong('면접 링크', MAX_INTERVIEW_LINK);
+      let normalizedLink: string | null | undefined = undefined;
+      if (interviewLink !== undefined) {
+        if (interviewLink === null || (typeof interviewLink === 'string' && interviewLink.trim() === '')) {
+          normalizedLink = null;
+        } else if (typeof interviewLink !== 'string' || interviewLink.length > MAX_INTERVIEW_LINK) {
+          return tooLong('면접 링크', MAX_INTERVIEW_LINK);
+        } else {
+          normalizedLink = normalizeInterviewLink(interviewLink);
+          if (!normalizedLink) {
+            return NextResponse.json(
+              { error: 'invalid_link', message: '면접 링크 형식이 올바르지 않습니다(http:// 또는 https://).' },
+              { status: 400 }
+            );
+          }
+        }
       }
       const applicant = await getApplicantById(id);
-      if (!applicant) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+      if (!applicant || (cohortId && applicant.cohortId !== String(cohortId))) {
+        return NextResponse.json({ error: 'not_found' }, { status: 404 });
+      }
+      if (!['doc_pass', 'interview_done', 'interview_noshow'].includes(applicant.status)) {
+        return NextResponse.json(
+          { error: 'invalid_transition', message: '서류 합격(면접 대상) 상태의 지원자만 면접 시간을 배정할 수 있습니다.' },
+          { status: 409 }
+        );
+      }
 
       // 지원자와 슬롯이 같은 기수인지 서버에서 맞춰 본다. id 두 개만 믿으면 **다른 기수 슬롯**에
       // 배정할 수 있고, 그러면 그 슬롯은 이 기수 화면에 안 보이는 채로 사람이 하나 들어앉는다
@@ -250,7 +272,7 @@ export async function PATCH(req: Request): Promise<Response> {
         }
       }
 
-      const updated = await assignSlotToApplicant(id, slotId ?? null, interviewLink);
+      const updated = await assignSlotToApplicant(id, slotId ?? null, normalizedLink);
       // 면접 시간 배정도 '결정'이다 — 배정이 사라졌을 때 누가 언제 바꿨는지 되짚을 근거를 남긴다(규칙 #4).
       await recordAudit(
         db,
@@ -261,7 +283,7 @@ export async function PATCH(req: Request): Promise<Response> {
           targetId: id,
           // 개인 면접 링크도 지원자 화면에 그대로 나가는 값이라 바뀌었는지 남긴다(주소 자체는 아래에).
           before: { slotId: applicant.slotId, interviewLink: applicant.interviewLink ?? null },
-          after: { slotId: slotId ?? null, ...(interviewLink !== undefined ? { interviewLink: interviewLink ?? null } : {}) },
+          after: { slotId: slotId ?? null, ...(normalizedLink !== undefined ? { interviewLink: normalizedLink } : {}) },
         })
       );
       return NextResponse.json({ applicant: updated });
@@ -335,10 +357,24 @@ export async function PATCH(req: Request): Promise<Response> {
     }
 
     if (action === 'update_station') {
+      if (!cohortId) return NextResponse.json({ error: 'missing_cohort' }, { status: 400 });
       if (!id || typeof nearStation !== 'string') return NextResponse.json({ error: 'missing_fields' }, { status: 400 });
-      if (nearStation.length > LIMITS.name) return tooLong('가까운 역', LIMITS.name);
-      const updated = await updateApplicantNearStation(id, nearStation);
-      return NextResponse.json({ applicant: updated });
+      const cleanStation = nearStation.trim();
+      if (cleanStation.length > LIMITS.name) return tooLong('가까운 역', LIMITS.name);
+      const moved = await updateApplicantNearStation(String(cohortId), id, cleanStation);
+      if (!moved) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+      await recordAudit(
+        db,
+        buildAuditEntry({
+          actorUserId: actor.userId,
+          action: 'recruit.applicant.station',
+          targetTable: 'recruit_applicants',
+          targetId: id,
+          before: { nearStation: moved.before },
+          after: { nearStation: cleanStation },
+        })
+      );
+      return NextResponse.json({ applicant: moved.applicant });
     }
 
     if (action === 'update_status') {
@@ -368,15 +404,65 @@ export async function PATCH(req: Request): Promise<Response> {
     }
 
     if (action === 'change_team') {
+      if (!cohortId) return NextResponse.json({ error: 'missing_cohort' }, { status: 400 });
       if (!id) return NextResponse.json({ error: 'missing_id' }, { status: 400 });
-      const updated = await updateApplicantTeam(id, assignedTeam ?? null);
-      return NextResponse.json({ applicant: updated });
+      if (assignedTeam != null && typeof assignedTeam !== 'string') {
+        return NextResponse.json({ error: 'invalid_team' }, { status: 400 });
+      }
+      const cleanTeam = assignedTeam == null ? null : assignedTeam.trim() || null;
+      if (cleanTeam && cleanTeam.length > LIMITS.name) return tooLong('배정 팀', LIMITS.name);
+      const moved = await updateApplicantTeam(String(cohortId), id, cleanTeam);
+      if (!moved) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+      await recordAudit(
+        db,
+        buildAuditEntry({
+          actorUserId: actor.userId,
+          action: 'recruit.applicant.team',
+          targetTable: 'recruit_applicants',
+          targetId: id,
+          before: { assignedTeam: moved.before },
+          after: { assignedTeam: cleanTeam },
+        })
+      );
+      return NextResponse.json({ applicant: moved.applicant });
     }
 
     if (action === 'bulk_team') {
-      if (!Array.isArray(ids)) return NextResponse.json({ error: 'missing_ids' }, { status: 400 });
-      const updated = await bulkUpdateApplicantTeam(ids, assignedTeam ?? null);
-      return NextResponse.json({ updatedCount: updated.length });
+      if (!cohortId) return NextResponse.json({ error: 'missing_cohort' }, { status: 400 });
+      if (!Array.isArray(ids) || ids.length === 0) return NextResponse.json({ error: 'missing_ids' }, { status: 400 });
+      if (ids.length > 500) {
+        return NextResponse.json({ error: 'too_many', message: '한 번에 500명까지 변경할 수 있습니다.' }, { status: 400 });
+      }
+      const cleanIds = ids.filter((x): x is string => typeof x === 'string' && x.length > 0);
+      if (cleanIds.length === 0) return NextResponse.json({ error: 'missing_ids' }, { status: 400 });
+      if (assignedTeam != null && typeof assignedTeam !== 'string') {
+        return NextResponse.json({ error: 'invalid_team' }, { status: 400 });
+      }
+      const cleanTeam = assignedTeam == null ? null : assignedTeam.trim() || null;
+      if (cleanTeam && cleanTeam.length > LIMITS.name) return tooLong('배정 팀', LIMITS.name);
+
+      const { updated } = await bulkUpdateApplicantTeam(String(cohortId), cleanIds, cleanTeam);
+      const outOfScopeCount = cleanIds.length - updated.length;
+      if (updated.length === 0) {
+        return NextResponse.json({ error: 'not_found', message: '이 기수에 없는 지원자입니다.', updatedCount: 0, outOfScopeCount }, { status: 404 });
+      }
+      await recordAudit(
+        db,
+        buildAuditEntry({
+          actorUserId: actor.userId,
+          action: 'recruit.applicant.bulkTeam',
+          targetTable: 'recruit_applicants',
+          targetId: String(cohortId),
+          after: {
+            assignedTeam: cleanTeam,
+            applicantIds: updated.map((u) => u.id),
+            count: updated.length,
+            outOfScope: outOfScopeCount,
+          },
+          severity: 'high',
+        })
+      );
+      return NextResponse.json({ updatedCount: updated.length, outOfScopeCount });
     }
 
     return NextResponse.json({ error: 'invalid_action' }, { status: 400 });

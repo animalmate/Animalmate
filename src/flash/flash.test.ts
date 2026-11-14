@@ -17,6 +17,7 @@ import {
   normalizeSignupOpenAt,
   normalizePlaceIds,
   normalizeCoHostIds,
+  diffCoHostIds,
   CO_HOSTS_MAX,
   signupWindow,
   PLACE_PEOPLE_MAX,
@@ -263,5 +264,16 @@ describe('normalizeCoHostIds (공동 개최자 상한)', () => {
     const ok = Array.from({ length: CO_HOSTS_MAX }, (_, i) => `u${i}`);
     expect(normalizeCoHostIds(ok, 'me')).toHaveLength(CO_HOSTS_MAX);
     expect(() => normalizeCoHostIds([...ok, 'one-more'], 'me')).toThrow(FlashInputError);
+  });
+
+  it('유지되는 공동 개최자는 건드리지 않고 빠진 사람·새 사람만 diff 로 계산한다(readAt 보존)', () => {
+    expect(diffCoHostIds(['u2', 'u3'], ['u3', 'u4'])).toEqual({
+      toDelete: ['u2'],
+      toAdd: ['u4'],
+    });
+    expect(diffCoHostIds(['u2', 'u3'], ['u3', 'u2'])).toEqual({
+      toDelete: [],
+      toAdd: [],
+    });
   });
 });

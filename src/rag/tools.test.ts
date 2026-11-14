@@ -2,7 +2,7 @@
 // DB 는 붙지 않는다(통합은 test/chatbot-tools.security.test.ts).
 
 import { describe, it, expect } from 'vitest';
-import { weekdayOf, toUploadView } from './tools';
+import { weekdayOf, toUploadView, asLimit } from './tools';
 
 describe('weekdayOf — 요일이 하루 밀리지 않는다', () => {
   // 2026-07-31 발견: `T00:00:00+09:00` 으로 파싱하고 getUTCDay() 를 읽어 UTC 로 전날 15시가 되는 바람에
@@ -39,5 +39,22 @@ describe('toUploadView — 업로드 시각을 KST 로 환산한다', () => {
 
   it('이미 올라간 건 done=true', () => {
     expect(toUploadView(new Date('2026-07-26T05:30:00Z'), true).done).toBe(true);
+  });
+});
+
+describe('asLimit — chatbot tool limit 검증', () => {
+  it('양의 정수는 상한까지 허용하고 소수는 버림한다', () => {
+    expect(asLimit(5, 10, 30)).toBe(5);
+    expect(asLimit(3.9, 10, 30)).toBe(3);
+    expect(asLimit(999, 10, 30)).toBe(30);
+  });
+
+  it('0 이하, NaN, Infinity, 비숫자는 fallback 으로 대체한다', () => {
+    expect(asLimit(0, 10, 30)).toBe(10);
+    expect(asLimit(-5, 15, 50)).toBe(15);
+    expect(asLimit(Number.NaN, 10, 30)).toBe(10);
+    expect(asLimit(Number.POSITIVE_INFINITY, 10, 30)).toBe(10);
+    expect(asLimit('10', 10, 30)).toBe(10);
+    expect(asLimit(undefined, 15, 50)).toBe(15);
   });
 });

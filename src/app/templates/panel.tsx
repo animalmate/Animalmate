@@ -61,7 +61,9 @@ export function TemplatesPanel({ isBoard = false }: { isBoard?: boolean }) {
         apiGet<{ teams: Team[] }>('/api/teams'),
       ]);
       if (t.ok) setTemplates(t.data.templates ?? []);
+      else setError(errorMessage(t.data.error));
       if (tm.ok) setTeams(tm.data.teams ?? []);
+      else setError(errorMessage(tm.data.error));
     } finally {
       setLoading(false);
     }

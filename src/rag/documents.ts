@@ -13,7 +13,7 @@ import type { Db } from '@/db/types';
 import { documents, docChunks } from '@/db/schema';
 import type { Actor, OwnerType } from '@/auth/permissions';
 import { isPrivileged } from '@/auth/permissions';
-import { requireAuthorized } from '@/auth/guard';
+import { PermissionError, requireAuthorized } from '@/auth/guard';
 import { buildAuditEntry, recordAudit } from '@/auth/audit';
 import { chunkDocument } from './chunking';
 import { embedTexts } from './gemini';
@@ -180,9 +180,23 @@ export async function saveGuidebookDocument(
 
 export type DocumentPatch = Partial<Pick<DocumentInput, 'title' | 'contentMd' | 'visibility' | 'piiAck'>>;
 
+/** 문서를 찾지 못함 — 라우트에서 404 로 매핑. */
+export class DocumentNotFoundError extends Error {
+  readonly status = 404;
+  constructor(id: string) {
+    super(`document not found: ${id}`);
+    this.name = 'DocumentNotFoundError';
+  }
+}
+
+function assertCanModifyDocuments(actor: Actor): void {
+  if (actor.role === 'member') throw new PermissionError('role_insufficient');
+}
+
 export async function updateDocument(db: Db, actor: Actor, id: string, patch: DocumentPatch): Promise<Document> {
+  assertCanModifyDocuments(actor);
   const [before] = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
-  if (!before) throw new Error(`document not found: ${id}`);
+  if (!before) throw new DocumentNotFoundError(id);
   requireAuthorized(actor, { kind: 'document.modify', owner: ownershipOf(before) });
 
   const title = patch.title ?? before.title;
@@ -194,9 +208,9 @@ export async function updateDocument(db: Db, actor: Actor, id: string, patch: Do
   // 검사를 건너뛰어, 회장단 전용으로 확인받은 연락처가 확인 없이 부원 전체의 검색 대상이 됐다
   // (2026-10-17 보안 감사). 확인은 "이 내용을 이 범위에 둔다"는 판단이라 범위가 바뀌면 다시 받는다.
   const widened = patch.visibility !== undefined && VISIBILITY_RANK[patch.visibility] < VISIBILITY_RANK[before.visibility];
-  if (contentChanged || titleChanged || widened) {
-    const findings = detectPii(piiTarget(title, contentMd));
-    if (findings.length > 0 && !patch.piiAck) throw new PiiBlockedError(findings);
+  const findings = contentChanged || titleChanged || widened ? detectPii(piiTarget(title, contentMd)) : null;
+  if (findings && findings.length > 0 && !patch.piiAck) {
+    throw new PiiBlockedError(findings);
   }
 
   // 제목·본문이 바뀌면 임베딩을 다시 만든다(문맥 접두에 제목이 들어가므로 제목만 바뀌어도 재색인).
@@ -207,7 +221,7 @@ export async function updateDocument(db: Db, actor: Actor, id: string, patch: Do
     if (patch.title !== undefined) set.title = patch.title;
     if (patch.contentMd !== undefined) set.contentMd = patch.contentMd;
     if (patch.visibility !== undefined) set.visibility = patch.visibility;
-    if (contentChanged || titleChanged) set.piiChecked = detectPii(piiTarget(title, contentMd)).length > 0;
+    if (findings !== null) set.piiChecked = findings.length > 0;
     const [row] = await tx.update(documents).set(set).where(eq(documents.id, id)).returning();
     if (chunkRows) await writeChunks(tx, id, chunkRows);
     return row!;
@@ -237,8 +251,9 @@ export async function reindexDocument(
   actor: Actor,
   id: string
 ): Promise<{ title: string; before: number; after: number }> {
+  assertCanModifyDocuments(actor);
   const [doc] = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
-  if (!doc) throw new Error(`document not found: ${id}`);
+  if (!doc) throw new DocumentNotFoundError(id);
   requireAuthorized(actor, { kind: 'document.modify', owner: ownershipOf(doc) });
 
   const [beforeRow] = await db.select({ value: count() }).from(docChunks).where(eq(docChunks.documentId, id));
@@ -264,8 +279,9 @@ export async function reindexDocument(
 }
 
 export async function deleteDocument(db: Db, actor: Actor, id: string): Promise<void> {
+  assertCanModifyDocuments(actor);
   const [before] = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
-  if (!before) throw new Error(`document not found: ${id}`);
+  if (!before) throw new DocumentNotFoundError(id);
   requireAuthorized(actor, { kind: 'document.modify', owner: ownershipOf(before) });
   await db.delete(documents).where(eq(documents.id, id)); // doc_chunks 는 FK cascade 로 함께 삭제
   await recordAudit(

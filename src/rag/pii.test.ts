@@ -78,6 +78,7 @@ describe('piiWarning', () => {
 describe('findSensitiveIds (챗봇 질문 차단 대상)', () => {
   it('주민등록번호·카드·계좌는 막는다', () => {
     expect(findSensitiveIds('제 번호 901231-1234567 인데요').map((f) => f.kind)).toContain('rrn');
+    expect(findSensitiveIds('외국인등록번호 990101-5123456 확인').map((f) => f.kind)).toContain('rrn');
     expect(findSensitiveIds('카드 1234-5678-9012-3456 로 냈어요').map((f) => f.kind)).toContain('card');
     expect(findSensitiveIds('계좌 110-234-567890 으로 입금했어요').map((f) => f.kind)).toContain('account');
   });

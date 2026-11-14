@@ -25,7 +25,7 @@ export default async function PublicRecruitApplyPage() {
   // 그쪽은 기획팀·홍보팀처럼 운영진이 일하는 조직이라 신입 지원자가 고를 대상이 아니다.
   return (
     <PublicRecruitApplyPanel
-      cohort={cohort ? { id: cohort.id, label: cohort.label, isClosed: cohort.isClosed } : null}
+      cohort={cohort ? { id: cohort.id, label: cohort.label, isClosed: cohort.isClosed || cohort.archivedStats !== null } : null}
       form={resolveApplyForm(cohort?.applyForm)}
     />
   );

@@ -9,7 +9,7 @@
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import type * as schema from '@/db/schema';
 import { claimDuePosts, applyPublishResult, markUnpublishable, type ScheduledPost } from './scheduled-posts';
-import { classifyPublishResponse } from './state-machine';
+import { classifyPublishResponse, type PublishResult } from './state-machine';
 import { renderForPublish } from './final-render';
 import { postArticle, type CafeWriteResult } from '@/naver/cafe-write';
 import { getWritableBoard } from '@/boards/service';
@@ -101,11 +101,33 @@ export async function runPublishWorker(db: DB, deps: WorkerDeps = {}): Promise<P
     return summary;
   }
 
+  // 이번 사이클에 최종 실패(failed)로 확정된 예약 — 재시도 소진분만 알림 대상.
+  const failedNow: { title: string; reason: string }[] = [];
+
   // 실게시일 때만 access token 확보(dryRun 은 토큰 불필요).
   let accessToken = 'dry-run';
   if (!dryRun) {
     const provider = deps.accessTokenProvider ?? (() => defaultAccessToken(db));
-    accessToken = await provider();
+    try {
+      accessToken = await provider();
+    } catch (e) {
+      // 토큰 확보에 실패하면 점유(publishing)한 건을 10분 임차 만료까지 방치하지 않고
+      // 즉시 상태머신에 오류로 반영해 재시도 큐로 돌리거나(재시도 여유 시) failed + 알림 확정한다.
+      const reason = `네이버 토큰 확보 실패: ${e instanceof Error ? e.message : String(e)}`;
+      for (const post of due) {
+        const updated = await applyPublishResult(db, post, { kind: 'error', reason });
+        if (!updated) continue;
+        summary.processed += 1;
+        summary.failed += 1;
+        if (updated.status === 'failed') {
+          failedNow.push({ title: post.title, reason: updated.failReason ?? reason });
+        }
+      }
+      summary.finishedAt = new Date().toISOString();
+      if (failedNow.length > 0) await sendFailureAlert(db, failedNow, deps);
+      await recordSummary(db, summary);
+      return summary;
+    }
   }
 
   const write =
@@ -115,9 +137,6 @@ export async function runPublishWorker(db: DB, deps: WorkerDeps = {}): Promise<P
         { accessToken: ctx.accessToken, clubId, menuId: post.boardMenuid, subject: post.title, content: post.contentMd },
         { dryRun: ctx.dryRun }
       ));
-
-  // 이번 사이클에 최종 실패(failed)로 확정된 예약 — 재시도 소진분만 알림 대상.
-  const failedNow: { title: string; reason: string }[] = [];
 
   let lastApiCallEnd = 0; // 직전 API 호출 완료 시각(ms) - 30초 이내 직전 발행이 있었을 때만 잔여 대기
   for (let i = 0; i < due.length; i++) {
@@ -160,20 +179,31 @@ export async function runPublishWorker(db: DB, deps: WorkerDeps = {}): Promise<P
     const apiStartMs = Date.now();
     const apiStart = new Date(apiStartMs).toISOString();
 
-    const res = await write({ ...post, title: rendered.title, contentMd: rendered.contentMd }, { accessToken, dryRun });
+    let result: PublishResult;
+    try {
+      const res = await write({ ...post, title: rendered.title, contentMd: rendered.contentMd }, { accessToken, dryRun });
+      const apiEndMs = Date.now();
+      lastApiCallEnd = apiEndMs;
+      summary.timings.posts.push({
+        postId: post.id,
+        apiStart,
+        apiEnd: new Date(apiEndMs).toISOString(),
+        durationMs: apiEndMs - apiStartMs,
+      });
+      result = classifyPublishResponse(res);
+    } catch (e) {
+      // 네트워크 타임아웃 등 예외가 한 건에서 나도 점유를 해제하고 나머지 대기 건 처리를 이어간다.
+      const apiEndMs = Date.now();
+      lastApiCallEnd = apiEndMs;
+      summary.timings.posts.push({
+        postId: post.id,
+        apiStart,
+        apiEnd: new Date(apiEndMs).toISOString(),
+        durationMs: apiEndMs - apiStartMs,
+      });
+      result = { kind: 'error', reason: e instanceof Error ? e.message : String(e) };
+    }
 
-    const apiEndMs = Date.now();
-    const apiEnd = new Date(apiEndMs).toISOString();
-    lastApiCallEnd = apiEndMs;
-
-    summary.timings.posts.push({
-      postId: post.id,
-      apiStart,
-      apiEnd,
-      durationMs: apiEndMs - apiStartMs,
-    });
-
-    const result = classifyPublishResponse(res);
     const updated = await applyPublishResult(db, post, result, rendered);
     if (!updated) continue; // 사이클 도중 취소(삭제)된 예약 — 집계·알림 대상 아님.
 

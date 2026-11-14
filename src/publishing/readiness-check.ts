@@ -6,7 +6,7 @@
 //  - 중복 방지: notice_check_log(post_id + 알림일 유니크).
 //  - 발행 시각 도달 시 미완성이면 애초에 status='scheduled' 가 아니므로 발행 큐에 없어 자동 보류됨.
 
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '@/db/types';
 import { scheduledPosts, teamMembers, users, noticeCheckLog } from '@/db/schema';
 import { buildAuditEntry, recordAudit } from '@/auth/audit';
@@ -52,11 +52,15 @@ async function recipientsFor(db: Db, post: typeof scheduledPosts.$inferSelect): 
       .select({ email: users.email })
       .from(teamMembers)
       .innerJoin(users, eq(users.id, teamMembers.userId))
-      .where(and(eq(teamMembers.teamId, post.ownerId), eq(teamMembers.position, 'leader')));
+      .where(and(eq(teamMembers.teamId, post.ownerId), eq(teamMembers.position, 'leader'), isNull(users.withdrawnAt)));
     if (rows.length > 0) return rows.map((r) => r.email);
     return boardEmails(db); // 팀장단 미배정 폴백
   }
-  const [author] = await db.select({ email: users.email }).from(users).where(eq(users.id, post.authorUserId)).limit(1);
+  const [author] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(and(eq(users.id, post.authorUserId), isNull(users.withdrawnAt)))
+    .limit(1);
   return author ? [author.email] : [];
 }
 
@@ -83,13 +87,15 @@ export async function runReadinessCheck(db: Db, deps: ReadinessDeps = {}): Promi
     summary.incomplete += 1;
     const escalate = daysUntil === 1;
 
-    // 중복 방지: 오늘 이미 이 예약에 알림 보냈으면 skip.
-    const inserted = await db
-      .insert(noticeCheckLog)
-      .values({ scheduledPostId: post.id, noticeDate: todayStr })
-      .onConflictDoNothing()
-      .returning({ id: noticeCheckLog.id });
-    if (inserted.length === 0) continue;
+    // 중복 방지: 오늘 이미 이 예약에 알림을 보냈으면 건너뛴다.
+    // 발송 전에 먼저 insert 해 버리면 SMTP 장애로 메일이 안 나갔을 때도 오늘 재시도가 막히므로
+    // 먼저 확인한 뒤 실제 발송이 성공한 다음에만 기록한다.
+    const [existingLog] = await db
+      .select({ id: noticeCheckLog.id })
+      .from(noticeCheckLog)
+      .where(and(eq(noticeCheckLog.scheduledPostId, post.id), eq(noticeCheckLog.noticeDate, todayStr)))
+      .limit(1);
+    if (existingLog) continue;
 
     const to = await recipientsFor(db, post);
     if (to.length > 0) {
@@ -100,6 +106,10 @@ export async function runReadinessCheck(db: Db, deps: ReadinessDeps = {}): Promi
         ? `내일 발행 예정인 공지의 필수 필드(일시/장소/정원)가 아직 비어 있습니다. 완성하지 않으면 발행이 보류됩니다.\n예약: ${post.title}`
         : `3일 뒤 발행 예정인 공지의 필수 필드(일시/장소/정원)를 완성해 주세요.\n예약: ${post.title}`;
       await mailer.send({ to, subject, text });
+      await db
+        .insert(noticeCheckLog)
+        .values({ scheduledPostId: post.id, noticeDate: todayStr })
+        .onConflictDoNothing();
       summary.alertsSent += 1;
       if (escalate) summary.escalated += 1;
     }

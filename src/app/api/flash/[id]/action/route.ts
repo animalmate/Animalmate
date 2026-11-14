@@ -11,7 +11,7 @@ import { db } from '@/db/client';
 import { getCurrentActor } from '@/auth/current-user';
 import { decideFlashMeetup, setFlashState, markFlashRead, FlashInputError } from '@/flash/flash';
 import { PermissionError } from '@/auth/guard';
-import { internalError } from '@/http/errors';
+import { internalError, membershipInactive } from '@/http/errors';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,6 +21,7 @@ const NOTE_MAX = 500;
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!actor.membershipActive) return membershipInactive();
   const { id } = await ctx.params;
   try {
     const b = await req.json();
@@ -41,7 +42,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
     return NextResponse.json({ error: 'bad_input', message: '알 수 없는 동작이에요.' }, { status: 400 });
   } catch (e) {
-    if (e instanceof PermissionError) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (e instanceof PermissionError) {
+      return e.reason === 'membership_inactive'
+        ? membershipInactive()
+        : NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    }
     if (e instanceof FlashInputError) return NextResponse.json({ error: 'bad_input', message: e.message }, { status: 400 });
     return internalError('POST /api/flash/[id]/action', e);
   }

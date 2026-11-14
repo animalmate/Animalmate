@@ -39,14 +39,15 @@ export function PasteImportModal({
   applicants: ImportApplicant[];
   panelNames: string[];
   onClose: () => void;
-  /** 확정된 배정을 저장한다. 성공하면 몇 명이 들어갔는지 돌려준다. */
-  onApply: (assignments: { applicantId: string; slotId: string }[]) => Promise<void>;
+  /** 확정된 배정을 저장한다. 성공 여부를 돌려줘 실패 시 모달을 닫지 않게 한다. */
+  onApply: (assignments: { applicantId: string; slotId: string }[]) => Promise<boolean | void>;
 }) {
   const [panel, setPanel] = useState(panelNames[0] ?? '');
   const [text, setText] = useState('');
   // 동명이인 판정에서 사람이 고른 지원자. 키는 ambiguousKey(슬롯+이름).
   const [resolved, setResolved] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [applyError, setApplyError] = useState('');
 
   const panelSlots = useMemo(
     () => slots.filter((s) => (s.panel ?? '').trim() === panel),
@@ -87,9 +88,16 @@ export function PasteImportModal({
 
   const handleApply = async () => {
     setSaving(true);
+    setApplyError('');
     try {
-      await onApply(ready);
+      const ok = await onApply(ready);
+      if (ok === false) {
+        setApplyError('배정을 저장하지 못했습니다. 창을 닫지 않았으니 오류 메시지를 확인해 다시 시도해 주세요.');
+        return;
+      }
       onClose();
+    } catch (e) {
+      setApplyError(e instanceof Error ? e.message : '배정을 저장하지 못했습니다.');
     } finally {
       setSaving(false);
     }
@@ -101,19 +109,22 @@ export function PasteImportModal({
       onClose={onClose}
       size="xl"
       footer={
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-ink-500">
-            {summary
-              ? `배정 ${ready.length}명${summary.same > 0 ? ` · 그대로 ${summary.same}명` : ''}`
-              : '표를 붙여넣으면 미리보기가 나옵니다.'}
-          </span>
-          <div className="flex gap-2">
-            <SecondaryButton type="button" onClick={onClose}>
-              취소
-            </SecondaryButton>
-            <Button type="button" onClick={handleApply} disabled={saving || ready.length === 0}>
-              {saving ? '배정하는 중…' : `${ready.length}명 배정하기`}
-            </Button>
+        <div className="space-y-2">
+          {applyError && <p className="text-xs font-medium text-coral-600">{applyError}</p>}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-ink-500">
+              {summary
+                ? `배정 ${ready.length}명${summary.same > 0 ? ` · 그대로 ${summary.same}명` : ''}`
+                : '표를 붙여넣으면 미리보기가 나옵니다.'}
+            </span>
+            <div className="flex gap-2">
+              <SecondaryButton type="button" onClick={onClose}>
+                취소
+              </SecondaryButton>
+              <Button type="button" onClick={handleApply} disabled={saving || ready.length === 0}>
+                {saving ? '배정하는 중…' : `${ready.length}명 배정하기`}
+              </Button>
+            </div>
           </div>
         </div>
       }

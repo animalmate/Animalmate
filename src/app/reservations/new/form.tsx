@@ -10,7 +10,8 @@ import { Modal } from '@/components/modal';
 import { PreviewButton, ReservationPreview } from '@/components/reservation-preview';
 import { TimeSelect } from '@/components/time-select';
 import { renderTemplate, placeholderKeys } from '@/publishing/template-render';
-import { dateVars, kstDateStr } from '@/publishing/placeholders';
+import { dateVars } from '@/publishing/placeholders';
+import { kstDateTimeLabel, kstLocalToInstant } from '@/lib/kst-date';
 import { capacityText, PLACEHOLDERS } from '@/publishing/placeholder-catalog';
 
 interface Board { menuid: number; name: string; botCanWrite: boolean; isActive: boolean }
@@ -143,15 +144,14 @@ export function NewReservationForm() {
       if (cap) vars['정원'] = capacityText(cap);
       const place = r.place || selectedTemplate?.defaultPlace || '';
       if (place) vars['장소'] = place;
-    } else if (publishLocal) {
-      Object.assign(vars, dateVars(kstDateStr(new Date(publishLocal))));
+    } else if (r.publishDate) {
+      Object.assign(vars, dateVars(r.publishDate));
     }
     const t = renderTemplate(title, vars);
     const b = renderTemplate(contentMd, vars);
     // 언제 어디에 올라가는지도 함께 확인할 수 있게.
-    const when = publishLocal
-      ? new Date(publishLocal).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
-      : '업로드 시각 미정';
+    const instant = publishLocal ? kstLocalToInstant(publishLocal) : null;
+    const when = instant ? kstDateTimeLabel(instant) : '업로드 시각 미정';
     const board = boards.find((x) => String(x.menuid) === boardMenuid)?.name;
     return { title: t, body: b, missing: placeholderKeys(t, b), meta: board ? `${when} · ${board}` : when };
   }
@@ -196,13 +196,17 @@ export function NewReservationForm() {
     // 발행 시각이 하나라도 있는 행만 유효로 취급.
     const occurrences = rows
       .filter((r) => publishLocalOf(r) || (kind === 'volunteer' && r.eventDate))
-      .map((r) => ({
-        publishAt: publishLocalOf(r) ? new Date(publishLocalOf(r)).toISOString() : null,
+      .map((r) => {
+        const local = publishLocalOf(r);
+        const instant = local ? kstLocalToInstant(local) : null;
+        return {
+          publishAt: instant ? instant.toISOString() : null,
         eventDate: kind === 'volunteer' ? r.eventDate || null : null,
         meetTime: kind === 'volunteer' ? r.meetTime || null : null,
         capacity: kind === 'volunteer' ? r.capacity || null : null,
         place: kind === 'volunteer' ? r.place.trim() || null : null,
-      }));
+        };
+      });
     if (occurrences.length === 0) return setError('업로드 시각(또는 봉사 일자)을 최소 1개 입력하세요.');
     // 장소·정원이 비면 만들자마자 '작성중'이 되어 공지가 나가지 않는다. 만들기 전에 막는다
     // (예전에는 양식을 안 고르면 장소를 넣을 칸 자체가 없어서 반드시 이렇게 됐다).
@@ -228,7 +232,7 @@ export function NewReservationForm() {
     const skipped = r.data.skipped ?? [];
     if (skipped.length > 0) {
       const lines = skipped
-        .map((s) => `• ${new Date(s.publishAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} — 이미 "${s.conflictTitle}" 예약이 있습니다`)
+        .map((s) => `• ${new Date(s.publishAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })} — 이미 "${s.conflictTitle}" 예약이 있습니다`)
         .join('\n');
       setError(
         `${r.data.ids.length}건을 만들었고, ${skipped.length}건은 시각이 겹쳐 만들지 않았습니다.\n${lines}\n\n겹친 회차는 시각을 바꿔 다시 추가해 주세요.`

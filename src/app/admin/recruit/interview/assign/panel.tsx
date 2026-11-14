@@ -214,7 +214,7 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
     const slot = slots.find((s) => s.id === id);
     const assigned = applicants.filter((a) => a.slotId === id);
     const when = slot
-      ? new Date(slot.startsAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })
+      ? new Date(slot.startsAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })
       : '이 슬롯';
     const warn =
       assigned.length > 0
@@ -257,8 +257,8 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
   const handleBulkAssign = async (
     assignments: { applicantId: string; slotId: string | null }[],
     remember = true
-  ) => {
-    if (assignments.length === 0) return;
+  ): Promise<boolean> => {
+    if (assignments.length === 0) return true;
     const bySlot = new Map(assignments.map((a) => [a.applicantId, a.slotId]));
 
     // 되돌릴 수 있으려면 **바꾸기 전 자리**를 남겨야 한다. 한 번에 수십 명을 옮기는 화면이라
@@ -286,16 +286,18 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
         setMessage(`❌ 배정 실패: ${data.message || data.error || res.status}`);
         // 낙관적 반영이 남아 있으면 저장되지 않은 배정을 저장된 것처럼 본다 — 서버 값으로 되돌린다.
         await fetchSlotsAndApplicants();
-        return;
+        return false;
       }
       const skipped = data.outOfScopeCount ?? 0;
       setMessage(
         `✅ ${data.updatedCount ?? assignments.length}명을 배정했습니다.` +
           (skipped > 0 ? ` (이 기수에 없는 ${skipped}명은 제외)` : '')
       );
+      return true;
     } catch {
       setMessage('❌ 배정을 저장하지 못했습니다. 연결을 확인해 주세요.');
       await fetchSlotsAndApplicants();
+      return false;
     }
   };
 
@@ -303,9 +305,11 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
   const handleUndo = useCallback(async () => {
     const last = undoStack[undoStack.length - 1];
     if (!last) return;
-    setUndoStack((prev) => prev.slice(0, -1));
-    await handleBulkAssign(last.before, false);
-    setMessage(`↩ 되돌렸습니다 (${last.label}).`);
+    const ok = await handleBulkAssign(last.before, false);
+    if (ok) {
+      setUndoStack((prev) => prev.slice(0, -1));
+      setMessage(`↩ 되돌렸습니다 (${last.label}).`);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [undoStack]);
 

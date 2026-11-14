@@ -102,14 +102,22 @@ export function buildKakaoNotice(input: KakaoNoticeInput): string {
   const date = shortDateLabel(input.eventDate);
   const place = input.place?.trim() ?? '';
 
+  const url = input.boardUrl?.trim() ?? '';
+  const vars: Record<string, string> = {
+    팀명: team,
+    간결_날짜: date ?? '',
+    봉사_장소: place,
+    제목: input.title?.trim() || '공지',
+    게시판_url: url,
+  };
+
   // 팀·날짜·장소가 **모두** 있을 때만 봉사 문장을 쓴다. 하나라도 비면 "8/9(토)  봉사 공지" 처럼
   // 구멍이 난 문장이 그대로 단톡방에 나간다 — 그럴 바엔 제목만 알리는 축약형이 낫다.
-  const text =
-    team && date && place
-      ? KAKAO_NOTICE_TEMPLATE.replace('{팀명}', team).replace('{간결_날짜}', date).replace('{봉사_장소}', place)
-      : KAKAO_NOTICE_TEMPLATE_SHORT.replace('{제목}', input.title?.trim() || '공지');
-
-  const url = input.boardUrl?.trim() ?? '';
-  // 주소가 없으면 마지막 줄과 그 앞 빈 줄까지 지운다(빈 줄로 끝나지 않게).
-  return url ? text.replace('{게시판_url}', url) : text.replace(/\n*\{게시판_url\}/, '');
+  const base = team && date && place ? KAKAO_NOTICE_TEMPLATE : KAKAO_NOTICE_TEMPLATE_SHORT;
+  // 주소가 없으면 마지막 줄과 그 앞 빈 줄까지 먼저 지운다(빈 줄로 끝나지 않게).
+  const template = url ? base : base.replace(/\n*\{게시판_url\}/, '');
+  // 한 번에 치환해 팀명·제목 안에 들어간 `{간결_날짜}`·`$` 특수 패턴이 재치환되지 않게 막는다.
+  return template.replace(/\{(팀명|간결_날짜|봉사_장소|제목|게시판_url)\}/g, (m, k: string) =>
+    Object.hasOwn(vars, k) ? vars[k]! : m
+  );
 }

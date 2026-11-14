@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getCurrentActor } from '@/auth/current-user';
 import { isStaffPlus } from '@/auth/permissions';
-import { recordScore, deleteScore, getScoresForApplicant, getScoresForCohort } from '@/recruit/scores';
+import { recordScore, deleteScore, getScoresForApplicant, getScoresForCohort, ScoresLockedError } from '@/recruit/scores';
 import { validateScore } from '@/recruit/score-rules';
 import { internalError } from '@/http/errors';
 import { checkLength, InputTooLongError, LIMITS } from '@/http/input';
@@ -89,6 +89,9 @@ export async function POST(req: Request): Promise<Response> {
     const { applicantStatus } = await recordScore(applicantId, actor.userId, stage, numScore, comment);
     return NextResponse.json({ success: true, applicantStatus });
   } catch (e) {
+    if (e instanceof ScoresLockedError) {
+      return NextResponse.json({ error: 'scores_locked', message: e.message }, { status: 409 });
+    }
     if (e instanceof InputTooLongError) {
       return NextResponse.json({ error: 'too_long', message: e.message }, { status: 400 });
     }
@@ -103,10 +106,13 @@ export async function DELETE(req: Request): Promise<Response> {
 
   const url = new URL(req.url);
   const applicantId = url.searchParams.get('applicantId');
-  const stage = url.searchParams.get('stage') as 'document' | 'interview' | null;
+  const stage = url.searchParams.get('stage');
 
   if (!applicantId || !stage) {
     return NextResponse.json({ error: 'missing_parameters' }, { status: 400 });
+  }
+  if (stage !== 'document' && stage !== 'interview') {
+    return NextResponse.json({ error: 'invalid_stage' }, { status: 400 });
   }
 
   try {
@@ -117,6 +123,9 @@ export async function DELETE(req: Request): Promise<Response> {
     const { applicantStatus } = await deleteScore(applicantId, actor.userId, stage);
     return NextResponse.json({ success: true, applicantStatus });
   } catch (e) {
+    if (e instanceof ScoresLockedError) {
+      return NextResponse.json({ error: 'scores_locked', message: e.message }, { status: 409 });
+    }
     return internalError('recruit/scores DELETE', e);
   }
 }

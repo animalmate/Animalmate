@@ -107,4 +107,12 @@ describe('placeholderKeys', () => {
   it('플레이스홀더가 없으면 빈 배열', () => {
     expect(placeholderKeys('일반 공지 본문', null, undefined)).toEqual([]);
   });
+
+  it('Object.prototype 속성 이름({{toString}}, {{constructor}} 등)은 치환 값으로 읽지 않는다', () => {
+    expect(renderTemplate('{{toString}} / {{constructor}}', { 장소: '양주' })).toBe('{{toString}} / {{constructor}}');
+    expect(usedPlaceholders({ title: '{{toString}}', contentMd: '{{장소}}' }, { 장소: '양주' })).toEqual([
+      { key: 'toString', value: null },
+      { key: '장소', value: '양주' },
+    ]);
+  });
 });

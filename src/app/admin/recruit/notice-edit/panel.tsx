@@ -57,13 +57,18 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
   const [message, setMessage] = useState('');
 
   const [noticeImages, setNoticeImages] = useState<string[]>([]);
+  const [removedImages, setRemovedImages] = useState<string[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
 
   const fetchCohorts = useCallback(async (selectIdOverride?: string) => {
     try {
       try {
         const res = await fetch('/api/recruit/cohorts');
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setCohortMessage(`❌ 기수 목록 조회 실패 (${res.status}): ${data.message || data.error || '오류'}`);
+          return;
+        }
         const list = data.cohorts || [];
         setCohorts(list);
         if (list.length > 0) {
@@ -86,10 +91,15 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
   const fetchNoticeSettings = useCallback(async () => {
     if (!selectedCohortId) return;
     const res = await fetch(`/api/recruit/notice?cohortId=${selectedCohortId}`);
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setMessage(`❌ 설정 불러오기 실패 (${res.status}): ${data.message || data.error || '오류'}`);
+      return;
+    }
     if (data.cohort) {
       setNoticeContent(data.cohort.noticeContent || '');
       setNoticeImages(data.cohort.noticeImages || []);
+      setRemovedImages([]);
       setCongratsMessage(data.cohort.congratsMessage || '');
       setPostPassNotice(data.cohort.postPassNotice || '');
       setDocPassMessage(data.cohort.docPassMessage || '');
@@ -262,7 +272,7 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
         fd.set('file', new File([blob], 'poster.jpg', { type: 'image/jpeg' }));
 
         const res = await fetch('/api/recruit/notice/images', { method: 'POST', body: fd });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (res.ok && data.url) {
           setNoticeImages((prev) => [...prev, data.url]);
         } else {
@@ -278,13 +288,13 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
     }
   };
 
-  // 목록에서 빼는 것과 별개로 스토리지 파일도 지운다 — 안 지우면 안 쓰는 이미지가 계속 쌓인다.
-  // 삭제가 실패해도 화면에서는 빼 준다(저장을 막을 이유가 없다).
+  // 스토리지 파일 삭제는 "저장"을 누른 뒤 실행한다 — X 만 누르고 저장하지 않은 채 나가도
+  // DB 에 아직 남아 있는 공개 포스터 URL 이 깨지지 않게 한다.
   const handleRemoveImage = (indexToRemove: number) => {
     const url = noticeImages[indexToRemove];
     setNoticeImages((prev) => prev.filter((_, idx) => idx !== indexToRemove));
     if (url && url.startsWith('http')) {
-      void fetch(`/api/recruit/notice/images?url=${encodeURIComponent(url)}`, { method: 'DELETE' });
+      setRemovedImages((prev) => [...prev, url]);
     }
   };
 
@@ -324,8 +334,15 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        const toDelete = removedImages.filter((u) => !noticeImages.includes(u));
+        if (toDelete.length > 0) {
+          await Promise.allSettled(
+            toDelete.map((u) => fetch(`/api/recruit/notice/images?url=${encodeURIComponent(u)}`, { method: 'DELETE' }))
+          );
+          setRemovedImages([]);
+        }
         setMessage('✅ 모집 공고 본문, 포스터 이미지, 마감 스위치 및 안내 설정이 DB에 성공적으로 저장되었습니다.');
       } else {
         setMessage(`❌ 저장 실패 (${res.status}): ${data.message || data.error || '알 수 없는 서버 오류'}`);
@@ -359,7 +376,7 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
         setMessage(`✅ 모집 상태가 [${nextIsClosed ? '모집 중단 / 마감' : '모집 진행 중'}]으로 즉시 변경 및 저장되었습니다.`);
       } else {
         setIsClosed(!nextIsClosed);
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         setMessage(`❌ 변경 실패 (${res.status}): ${data.message || data.error || '오류가 발생했습니다.'}`);
       }
     } catch (err: any) {

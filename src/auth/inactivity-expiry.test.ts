@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { isInactive, wouldOrphanConsole, INACTIVE_LIMIT_DAYS } from './inactivity-expiry';
+import {
+  isInactive,
+  wouldOrphanConsole,
+  wouldOrphanSysadmin,
+  planInactivityExpiry,
+  INACTIVE_LIMIT_DAYS,
+} from './inactivity-expiry';
 
 const NOW = new Date('2027-07-31T00:00:00Z');
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000);
@@ -56,5 +62,37 @@ describe('wouldOrphanConsole', () => {
   it('내릴 권한자가 없으면 애초에 해당 없음', () => {
     expect(wouldOrphanConsole(1, 0)).toBe(false);
     expect(wouldOrphanConsole(0, 0)).toBe(false);
+  });
+});
+
+describe('wouldOrphanSysadmin & planInactivityExpiry — 마지막 시스템관리자 보호', () => {
+  it('마지막 sysadmin 까지 내려가면 참', () => {
+    expect(wouldOrphanSysadmin(1, 1)).toBe(true);
+    expect(wouldOrphanSysadmin(2, 2)).toBe(true);
+    expect(wouldOrphanSysadmin(2, 1)).toBe(false);
+    expect(wouldOrphanSysadmin(1, 0)).toBe(false);
+  });
+
+  it('board 가 남아 있어도 마지막 sysadmin 은 만료시키지 않고, 비-sysadmin(board·member)은 정상 만료한다', () => {
+    const lapsed = [
+      { userId: 'u-sys', role: 'sysadmin' },
+      { userId: 'u-board', role: 'board' },
+      { userId: 'u-mem', role: 'member' },
+    ];
+    // 활성 권한자 3명(sysadmin 1 + board 2), 그중 sysadmin 1 + board 1 만료 후보
+    const { toExpire, keptToAvoidLockout } = planInactivityExpiry(lapsed, 3, 1);
+    expect(toExpire.map((x) => x.userId)).toEqual(['u-board', 'u-mem']);
+    expect(keptToAvoidLockout).toBe(1);
+  });
+
+  it('모든 권한자가 동시에 만료 후보면 콘솔 전체 잠금 방지가 우선한다', () => {
+    const lapsed = [
+      { userId: 'u-sys', role: 'sysadmin' },
+      { userId: 'u-board', role: 'board' },
+      { userId: 'u-mem', role: 'member' },
+    ];
+    const { toExpire, keptToAvoidLockout } = planInactivityExpiry(lapsed, 2, 1);
+    expect(toExpire.map((x) => x.userId)).toEqual(['u-mem']);
+    expect(keptToAvoidLockout).toBe(2);
   });
 });

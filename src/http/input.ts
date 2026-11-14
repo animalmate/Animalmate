@@ -41,3 +41,45 @@ export function parseDate(v: unknown): Date | null {
   const d = new Date(String(v));
   return Number.isNaN(d.getTime()) ? null : d;
 }
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^\d{2}:\d{2}$/;
+export const MAX_CAPACITY = 10_000;
+
+/**
+ * 봉사 공지 날짜(YYYY-MM-DD)·시각(HH:mm)·정원(1..10000 정수) 검사.
+ * 통과하면 null, 형식·범위 오류면 한국어 사유를 돌려준다.
+ * POST(예약 생성)와 PATCH(예약 수정)가 같은 기준을 쓰도록 여기서 한 번만 정의한다.
+ */
+export function validateEventField(b: { eventDate?: unknown; meetTime?: unknown; capacity?: unknown }): string | null {
+  if (b.eventDate != null && b.eventDate !== '') {
+    if (typeof b.eventDate !== 'string' || !DATE_RE.test(b.eventDate)) {
+      return '봉사 날짜 형식이 올바르지 않습니다.';
+    }
+    const [y = 0, m = 0, d = 0] = b.eventDate.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+      return '봉사 날짜 형식이 올바르지 않습니다.';
+    }
+  }
+  if (b.meetTime != null && b.meetTime !== '') {
+    if (typeof b.meetTime !== 'string' || !TIME_RE.test(b.meetTime)) {
+      return '모이는 시각 형식이 올바르지 않습니다(예: 10:00).';
+    }
+    const [h = 99, min = 99] = b.meetTime.split(':').map(Number);
+    if (h > 23 || min > 59) {
+      return '모이는 시각 형식이 올바르지 않습니다(예: 10:00).';
+    }
+  }
+  const hasCapacity = b.capacity != null && !(typeof b.capacity === 'string' && b.capacity.trim() === '');
+  if (hasCapacity) {
+    if (typeof b.capacity !== 'number' && typeof b.capacity !== 'string') {
+      return '정원은 1 이상의 정수로 입력해 주세요.';
+    }
+    const n = Number(b.capacity);
+    if (!Number.isInteger(n) || n <= 0 || n > MAX_CAPACITY) {
+      return '정원은 1 이상의 정수로 입력해 주세요.';
+    }
+  }
+  return null;
+}

@@ -5,7 +5,7 @@
 import { db } from '../db/client';
 import { recruitApplicants, recruitCohorts, recruitSlots } from '../db/schema';
 import { eq, and, desc } from 'drizzle-orm';
-import { consumeRateLimit, resetRateLimit, RULES } from '../http/rate-limit';
+import { consumeRateLimit, refundRateLimit, RULES } from '../http/rate-limit';
 import { lookupFailIpKey, lookupFailKey } from './lookup-key';
 import { visibleLookupResult, type PublicStage } from './lookup-visibility';
 import { pickInterviewLink } from './interview-link';
@@ -84,9 +84,9 @@ export async function lookupApplicantResult(
     return null;
   }
 
-  // 본인이 맞혔으면 그 대상의 실패 누적을 지운다(그 사람의 두 통만 초기화된다).
-  await resetRateLimit(db, RULES.recruitLookupFailIp, failIpKey);
-  await resetRateLimit(db, RULES.recruitLookupFail, failKey);
+  // 본인이 맞혔으면 이번 성공분(1회)만 공유 통에서 되돌린다 — 남이 쌓은 실패 카운터까지 통째로 지우지 않는다.
+  await refundRateLimit(db, RULES.recruitLookupFailIp, failIpKey);
+  await refundRateLimit(db, RULES.recruitLookupFail, failKey);
 
   const [cohort] = await db
     .select({

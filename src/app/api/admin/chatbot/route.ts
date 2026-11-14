@@ -28,8 +28,18 @@ export async function PATCH(req: Request): Promise<Response> {
   try {
     const b = await req.json();
     if (typeof b.enabled === 'boolean') await setSetting(db, actor, SETTING_KEYS.enabled, b.enabled);
-    if (Number.isInteger(b.dailyPerUser) && b.dailyPerUser >= 0) await setSetting(db, actor, SETTING_KEYS.dailyPerUser, b.dailyPerUser);
-    if (Number.isInteger(b.globalQuarter) && b.globalQuarter >= 0) await setSetting(db, actor, SETTING_KEYS.globalQuarter, b.globalQuarter);
+    if (b.dailyPerUser !== undefined) {
+      if (!Number.isInteger(b.dailyPerUser) || b.dailyPerUser < 0) {
+        return NextResponse.json({ error: 'bad_quota' }, { status: 400 });
+      }
+      await setSetting(db, actor, SETTING_KEYS.dailyPerUser, b.dailyPerUser);
+    }
+    if (b.globalQuarter !== undefined) {
+      if (!Number.isInteger(b.globalQuarter) || b.globalQuarter < 0) {
+        return NextResponse.json({ error: 'bad_quota' }, { status: 400 });
+      }
+      await setSetting(db, actor, SETTING_KEYS.globalQuarter, b.globalQuarter);
+    }
     // 등록된 봉사 회차가 없을 때 챗봇이 내보내는 기본 안내. 빈 문자열로 저장하면 코드 기본값으로 돌아간다.
     if (typeof b.volunteerFallback === 'string') {
       await setSetting(db, actor, VOLUNTEER_FALLBACK_KEY, b.volunteerFallback.trim().slice(0, MAX_FALLBACK_CHARS));

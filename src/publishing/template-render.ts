@@ -7,9 +7,9 @@
 
 const PLACEHOLDER_RE = /\{\{\s*([^}\s]+)\s*\}\}/g;
 
-/** 플레이스홀더 치환. 값이 없는 키는 그대로 둔다(이후 단계에서 채움). */
+/** 플레이스홀더 치환. 값이 없는 키(또는 프로토타입 속성)는 그대로 둔다(이후 단계에서 채움). */
 export function renderTemplate(text: string, vars: Record<string, string>): string {
-  return text.replace(PLACEHOLDER_RE, (m, key: string) => vars[key] ?? m);
+  return text.replace(PLACEHOLDER_RE, (m, key: string) => (Object.hasOwn(vars, key) ? vars[key]! : m));
 }
 
 /**

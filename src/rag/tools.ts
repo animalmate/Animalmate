@@ -463,7 +463,7 @@ export async function executeTool(
   now: Date = new Date()
 ): Promise<Record<string, unknown>> {
   if (name === 'list_upcoming_volunteer_sessions') {
-    const limit = typeof args.limit === 'number' ? args.limit : undefined;
+    const limit = asLimit(args.limit, 10, 50);
     const sessions = await listUpcomingSessions(db, { limit, now });
     if (sessions.length > 0) return { sessions, count: sessions.length };
     return { sessions, count: 0, noSessions: await noSessionGuidance(db, actor) };
@@ -494,7 +494,7 @@ export async function executeTool(
   if (name === 'list_flash_meetups') {
     const from = asDate(args.from) ?? kstToday(now); // 기본은 오늘 이후 — 지난 것을 묻지 않는 한 소용없다
     const to = asDate(args.to);
-    const limit = typeof args.limit === 'number' ? args.limit : undefined;
+    const limit = asLimit(args.limit, 10, 30);
     const flash = await listFlashMeetupsForChatbot(db, { from, to, limit, now });
     return {
       from,
@@ -512,7 +512,7 @@ export async function executeTool(
   if (name === 'list_club_schedules') {
     const from = asDate(args.from) ?? kstToday(now); // 기본은 오늘 이후 — 지난 일정을 묻지 않는 한 소용없다
     const to = asDate(args.to);
-    const limit = typeof args.limit === 'number' ? Math.min(args.limit, 50) : 15;
+    const limit = asLimit(args.limit, 15, 50);
     const rows = await listSchedules(db, actor, { from, to, limit });
     return { from, to: to ?? null, schedules: rows.map(toChatbotView), count: rows.length };
   }
@@ -523,4 +523,12 @@ export async function executeTool(
 function asDate(v: unknown): string | undefined {
   const s = typeof v === 'string' ? v.trim() : '';
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : undefined;
+}
+
+/** 모델이 넣은 limit 인자 정리 — 양의 정수만 받고 상한으로 자른다(음수·소수·초대형·NaN 방지). */
+export function asLimit(v: unknown, fallback: number, max = 50): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
+  const n = Math.floor(v);
+  if (n < 1) return fallback;
+  return Math.min(n, max);
 }

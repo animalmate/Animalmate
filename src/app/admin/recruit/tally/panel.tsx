@@ -196,6 +196,7 @@ export function RecruitTallyPanel({ role }: { role: Role }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'bulk_team',
+          cohortId: selectedCohortId,
           ids: Array.from(selectedIds),
           assignedTeam: newTeam,
         }),
@@ -206,8 +207,8 @@ export function RecruitTallyPanel({ role }: { role: Role }) {
         setSelectedIds(new Set());
         await fetchApplicantsAndScores();
       } else {
-        const data = await res.json();
-        setMessage(`❌ 팀 이관 실패: ${data.error}`);
+        const data = await res.json().catch(() => ({}));
+        setMessage(`❌ 팀 이관 실패: ${data.message || data.error || res.status}`);
       }
     } finally {
       setLoading(false);

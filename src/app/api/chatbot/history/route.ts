@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/db/client';
 import { getCurrentActor } from '@/auth/current-user';
 import { listChatHistory, clearChatHistory } from '@/rag/history';
-import { internalError } from '@/http/errors';
+import { internalError, membershipInactive } from '@/http/errors';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -13,6 +13,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!actor.membershipActive) return membershipInactive();
   try {
     return NextResponse.json({ history: await listChatHistory(db, actor) });
   } catch (e) {
@@ -23,6 +24,7 @@ export async function GET(): Promise<Response> {
 export async function DELETE(): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!actor.membershipActive) return membershipInactive();
   try {
     // 경계 시각만 기록한다 — chat_logs 행은 남는다(쿼터 우회·감사 기록 손실 방지). history.ts 주석 참고.
     await clearChatHistory(db, actor);

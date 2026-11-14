@@ -23,6 +23,7 @@ export function JoinCodesPanel() {
     try {
       const r = await apiGet<{ active: Active | null }>('/api/admin/join-codes');
       if (r.ok) setActive(r.data.active ?? null);
+      else setError(errorMessage(r.data.error));
     } finally {
       setLoading(false);
     }
@@ -69,7 +70,7 @@ export function JoinCodesPanel() {
           <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="자동 생성" />
         </Field>
         <ErrorText>{error}</ErrorText>
-        <Button disabled={busy || !semester} onClick={issue}>
+        <Button disabled={busy || !semester.trim()} onClick={issue}>
           {busy ? '발급 중…' : '발급'}
         </Button>
       </Card>

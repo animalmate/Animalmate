@@ -144,6 +144,25 @@ export async function downloadGuidebook(path: string): Promise<ArrayBuffer> {
  * 브라우저가 "다 올렸어요"라고만 말하고 실제로는 안 올렸을 수도, 상한을 넘겼을 수도 있다.
  * 서버가 스스로 확인하지 않으면 클라이언트 말을 그대로 믿는 셈이 된다.
  */
+/** Range/200 응답 헤더에서 전체 파일 크기(바이트)를 읽는다. `/*` 등으로 미확정이면 null. */
+export function parseTotalBytes(
+  contentRange: string | null,
+  contentLength: string | null,
+  status: number
+): number | null {
+  const afterSlash = contentRange?.split('/')[1]?.trim();
+  if (afterSlash && afterSlash !== '*') {
+    const n = Number(afterSlash);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  if (status === 200 || !contentRange) {
+    if (contentLength === null || contentLength.trim() === '') return null;
+    const n = Number(contentLength);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return null;
+}
+
 export async function headGuidebook(
   path: string
 ): Promise<{ ok: boolean; bytes: number; contentType: string; head: Uint8Array }> {
@@ -157,10 +176,19 @@ export async function headGuidebook(
   if (!res.ok) return { ok: false, bytes: 0, contentType: '', head: new Uint8Array() };
 
   const contentType = res.headers.get('content-type') ?? '';
-  // 206 이면 Content-Range: bytes 0-1023/12345 의 마지막 값이 전체 크기다.
-  const range = res.headers.get('content-range') ?? '';
-  const total = Number(range.split('/')[1] ?? res.headers.get('content-length') ?? 0);
-  return { ok: true, bytes: Number.isFinite(total) ? total : 0, contentType, head: await readPrefix(res, PDF_SIGNATURE_WINDOW) };
+  const head = await readPrefix(res, PDF_SIGNATURE_WINDOW);
+  let bytes = parseTotalBytes(res.headers.get('content-range'), res.headers.get('content-length'), res.status);
+  if (bytes === null) {
+    // 206 + Content-Range: bytes 0-1023/* 처럼 전체 길이가 빠진 응답이면 HEAD 로 다시 묻는다.
+    const headRes = await fetch(`${base}/storage/v1/object/${GUIDEBOOK_BUCKET}/${path}`, {
+      method: 'HEAD',
+      headers: authHeaders(key),
+    });
+    const headLen = Number(headRes.ok ? (headRes.headers.get('content-length') ?? 0) : 0);
+    const rangeLen = Number(res.headers.get('content-length') ?? 0);
+    bytes = Number.isFinite(headLen) && headLen > 0 ? headLen : Number.isFinite(rangeLen) && rangeLen > 0 ? rangeLen : head.length;
+  }
+  return { ok: true, bytes: Number.isFinite(bytes) ? bytes : 0, contentType, head };
 }
 
 /** PDF 서명을 찾아볼 앞부분 크기. 명세는 서명이 첫 1024바이트 안에 있으면 된다고 허용한다. */

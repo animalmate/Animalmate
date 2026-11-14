@@ -7,7 +7,7 @@
 // 메일은 되돌릴 수 없다. 스위치에 발송을 걸면 실수로 껐다 켠 순간 200명에게 두 번 나간다.
 // 또 서류 결과와 면접 일정이 같은 스위치를 쓰므로, 스위치로는 두 안내를 구분해 보낼 수 없다.
 
-import { and, count, eq, gte, inArray } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, lt } from 'drizzle-orm';
 import { db } from '../db/client';
 import { recruitApplicants, recruitCohorts, recruitResultMails, recruitSlots } from '../db/schema';
 import { defaultMailer, type Mailer } from '../auth/mailer';
@@ -17,6 +17,7 @@ import type { RecruitStatus } from './status';
 import {
   isExhausted,
   isResultMailTarget,
+  MAX_ATTEMPTS,
   normalizeSchedule,
   requiredSwitch,
   resultMailContent,
@@ -314,7 +315,7 @@ export async function runResultMailWorker(deps: { mailer?: Mailer; appUrl?: stri
   const [queuedRow] = await db
     .select({ value: count() })
     .from(recruitResultMails)
-    .where(eq(recruitResultMails.status, 'queued'));
+    .where(and(eq(recruitResultMails.status, 'queued'), lt(recruitResultMails.attempts, MAX_ATTEMPTS)));
   const queuedCount = queuedRow?.value ?? 0;
 
   const take = sendableNow(sentInLast24h, queuedCount);
@@ -338,7 +339,7 @@ export async function runResultMailWorker(deps: { mailer?: Mailer; appUrl?: stri
     .from(recruitResultMails)
     .innerJoin(recruitApplicants, eq(recruitResultMails.applicantId, recruitApplicants.id))
     .innerJoin(recruitCohorts, eq(recruitApplicants.cohortId, recruitCohorts.id))
-    .where(eq(recruitResultMails.status, 'queued'))
+    .where(and(eq(recruitResultMails.status, 'queued'), lt(recruitResultMails.attempts, MAX_ATTEMPTS)))
     // 먼저 담긴 것부터. 재시도로 돌아온 것이 앞줄을 막지 않게 시도 횟수가 적은 것을 우선한다.
     .orderBy(recruitResultMails.attempts, recruitResultMails.queuedAt)
     .limit(take);
@@ -357,7 +358,8 @@ export async function runResultMailWorker(deps: { mailer?: Mailer; appUrl?: stri
         and(
           eq(recruitResultMails.id, row.id),
           eq(recruitResultMails.status, 'queued'),
-          eq(recruitResultMails.attempts, row.attempts)
+          eq(recruitResultMails.attempts, row.attempts),
+          lt(recruitResultMails.attempts, MAX_ATTEMPTS)
         )
       )
       .returning({ id: recruitResultMails.id });

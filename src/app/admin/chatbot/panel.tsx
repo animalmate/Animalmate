@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { apiGet, apiPost } from '@/lib/api';
+import { apiGet, apiPost, errorMessage } from '@/lib/api';
 import { Card, Button, Field, Input, ErrorText, InfoText, Textarea } from '@/components/ui';
 
 interface Usage {
@@ -38,6 +38,8 @@ export function ChatbotAdminPanel() {
       setFallback(r.data.volunteerFallback ?? '');
       setDaily(String(r.data.usage.dailyPerUser));
       setQuarter(String(r.data.usage.globalQuarter));
+    } else {
+      setError(errorMessage(r.data.error));
     }
   }
   useEffect(() => {
@@ -49,12 +51,28 @@ export function ChatbotAdminPanel() {
     setBusy(true);
     const r = await apiPost<{ usage: Usage; volunteerFallback?: string }>('/api/admin/chatbot', body, 'PATCH');
     setBusy(false);
-    if (!r.ok) return setError('변경에 실패했어요.');
+    if (!r.ok) return setError(errorMessage(r.data.error, '변경에 실패했어요.'));
     setU(r.data.usage);
     if (typeof r.data.volunteerFallback === 'string') setFallback(r.data.volunteerFallback);
   }
 
-  if (!u) return <p className="text-ink-500">불러오는 중…</p>;
+  function saveLimits() {
+    const d = daily.trim();
+    const q = quarter.trim();
+    if (!d || !q) {
+      setError('하루 한도와 분기 한도를 모두 입력해 주세요.');
+      return;
+    }
+    const dn = Number(d);
+    const qn = Number(q);
+    if (!Number.isInteger(dn) || dn < 0 || !Number.isInteger(qn) || qn < 0) {
+      setError('한도는 0 이상의 정수로 입력해 주세요.');
+      return;
+    }
+    void patch({ dailyPerUser: dn, globalQuarter: qn });
+  }
+
+  if (!u) return error ? <ErrorText>{error}</ErrorText> : <p className="text-ink-500">불러오는 중…</p>;
   const pct = u.globalQuarter > 0 ? Math.min(100, Math.round((u.globalUsedThisQuarter / u.globalQuarter) * 100)) : 0;
 
   return (
@@ -134,10 +152,7 @@ export function ChatbotAdminPanel() {
           </Field>
         </div>
         <ErrorText>{error}</ErrorText>
-        <Button
-          disabled={busy}
-          onClick={() => void patch({ dailyPerUser: Number(daily), globalQuarter: Number(quarter) })}
-        >
+        <Button disabled={busy || !daily.trim() || !quarter.trim()} onClick={saveLimits}>
           한도 저장
         </Button>
       </Card>

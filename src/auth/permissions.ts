@@ -9,6 +9,7 @@
 import type { roleEnum, ownerTypeEnum } from '@/db/schema';
 
 export type Role = (typeof roleEnum.enumValues)[number]; // member | staff | board | sysadmin
+export const ROLE_RANK: Record<Role, number> = { member: 0, staff: 1, board: 2, sysadmin: 3 };
 export type OwnerType = (typeof ownerTypeEnum.enumValues)[number]; // personal | team
 
 export interface ActorTeam {

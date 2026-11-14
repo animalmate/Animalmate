@@ -7,7 +7,7 @@
 // **순서가 곧 설계다.** 신청하러 들어온 사람에게는 신청 칸이 명단보다 위에 있어야 하고,
 // 개최자에게는 받은 신청이 먼저다. 같은 화면을 두 사람이 다른 목적으로 열기 때문에,
 // 카드 순서를 역할에 따라 바꾼다(내용을 감추는 것이 아니라 자리를 바꾸는 것이다).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiGet, apiPost, errorMessage, waitMessage } from '@/lib/api';
 import { Card, Button, SecondaryButton, DangerButton, Banner, Textarea, ErrorText, InfoText } from '@/components/ui';
 import { Icon } from '@/components/icon';
@@ -48,19 +48,28 @@ export function FlashDetailPanel({ id, me }: { id: string; me: string }) {
   const [openThread, setOpenThread] = useState<string | null>(null);
   const [showCanceled, setShowCanceled] = useState(false);
 
+  const markedReadIdRef = useRef<string | null>(null);
+
   const load = useCallback(async () => {
     const r = await apiGet<{ flash: FlashDetail }>(`/api/flash/${id}`);
     if (r.status === 404) return setMissing(true);
-    if (r.ok) setFlash(r.data.flash);
+    if (r.ok) {
+      setError('');
+      setFlash(r.data.flash);
+    } else {
+      setError(errorMessage(r.data.error));
+    }
   }, [id]);
 
   useEffect(() => {
+    markedReadIdRef.current = null;
     void load();
-  }, [load]);
+  }, [id, load]);
 
-  // 이 화면을 연 것이 곧 "봤다"는 뜻이다. GET 이 쓰기를 하지 않도록 표시는 따로 보낸다.
+  // 이 화면을 연 것이 곧 "봤다"는 뜻이다. GET 이 쓰기를 하지 않도록 처음 불러왔을 때 한 번만 보낸다.
   useEffect(() => {
-    if (!flash) return;
+    if (!flash || markedReadIdRef.current === id) return;
+    markedReadIdRef.current = id;
     void apiPost(`/api/flash/${id}/action`, { action: 'read' });
   }, [flash, id]);
 
@@ -106,7 +115,11 @@ export function FlashDetailPanel({ id, me }: { id: string; me: string }) {
     );
   }
   if (!flash) {
-    return (
+    return error ? (
+      <Card>
+        <ErrorText>{error}</ErrorText>
+      </Card>
+    ) : (
       <Card>
         <p className="text-[15px] text-ink-500">불러오는 중…</p>
       </Card>

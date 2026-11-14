@@ -5,29 +5,23 @@
 //  - sysadmin 역할은 sysadmin 만 부여·회수·비활성화.
 //  - 마지막 활성 sysadmin 은 강등·비활성화 불가.
 
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '@/db/types';
 import { users, memberships, teamMembers, teams } from '@/db/schema';
 import type { TeamPosition, UserTeamRow } from '@/org/team-members';
-import { isPrivileged, type Actor, type Role } from '@/auth/permissions';
+import { isPrivileged, ROLE_RANK, type Actor, type Role } from '@/auth/permissions';
 import { requireAuthorized } from '@/auth/guard';
 import { buildAuditEntry, recordAudit } from '@/auth/audit';
 import { privilegedAlertRecipients } from '@/auth/operators';
 import { defaultMailer, type Mailer } from '@/auth/mailer';
 
 const SYSTEM_EMAIL = 'system@animalmate.local';
-const ROLE_RANK: Record<Role, number> = { member: 0, staff: 1, board: 2, sysadmin: 2 };
 export const ASSIGNABLE_ROLES: Role[] = ['member', 'staff', 'board', 'sysadmin'];
 
 /**
  * 권한이 **줄어드는** 변경인가(강등). 강등·비활성화 시 세션을 끊는 판단에 쓴다.
- *
- * ROLE_RANK 에서 board 와 sysadmin 은 같은 등급이지만, sysadmin 에게만 열린 조작
- * (sysadmin 부여·회수, sysadmin 계정 비활성화)이 있으므로 sysadmin → 그 외는 축소로 본다.
  */
 export function isDemotion(from: Role, to: Role): boolean {
-  if (from === to) return false;
-  if (from === 'sysadmin') return true; // sysadmin 전용 권한 상실
   return ROLE_RANK[to] < ROLE_RANK[from];
 }
 
@@ -185,7 +179,8 @@ async function activePrivilegedCount(db: Db): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(distinct ${memberships.userId})::int` })
     .from(memberships)
-    .where(and(inArray(memberships.role, ['board', 'sysadmin']), eq(memberships.status, 'active')));
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(and(inArray(memberships.role, ['board', 'sysadmin']), eq(memberships.status, 'active'), isNull(users.withdrawnAt)));
   return row?.n ?? 0;
 }
 
@@ -193,17 +188,17 @@ async function activeSysadminCount(db: Db): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(distinct ${memberships.userId})::int` })
     .from(memberships)
-    .where(and(eq(memberships.role, 'sysadmin'), eq(memberships.status, 'active')));
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(and(eq(memberships.role, 'sysadmin'), eq(memberships.status, 'active'), isNull(users.withdrawnAt)));
   return row?.n ?? 0;
 }
 
 /**
- * 여러 멤버십 행 중 최고 역할. board 와 sysadmin 은 등급이 같지만 **sysadmin 이 이긴다** —
- * 행 순서에 따라 board 로 읽히면 sysadmin 전용 보호를 그대로 지나가 버린다.
+ * 여러 멤버십 행 중 최고 역할. ROLE_RANK 기준으로 sysadmin(3) > board(2) > staff(1) > member(0).
  */
 function topRole(rows: { role: Role }[]): Role | null {
   if (rows.length === 0) return null;
-  return rows.reduce<Role>((max, m) => (m.role === 'sysadmin' || ROLE_RANK[m.role] > ROLE_RANK[max] ? m.role : max), 'member');
+  return rows.reduce<Role>((max, m) => (ROLE_RANK[m.role] > ROLE_RANK[max] ? m.role : max), 'member');
 }
 
 /** 대상 회원의 활성 최고 역할. 활성 멤버십이 없으면 null. */
@@ -246,8 +241,13 @@ export async function setMemberRole(db: Db, actor: Actor, targetUserId: string, 
   const changed = await db.transaction(async (tx) => {
     await lockMembershipChanges(tx);
 
-    const [target] = await tx.select({ id: users.id }).from(users).where(eq(users.id, targetUserId)).limit(1);
+    const [target] = await tx
+      .select({ id: users.id, withdrawnAt: users.withdrawnAt })
+      .from(users)
+      .where(eq(users.id, targetUserId))
+      .limit(1);
     if (!target) throw new MemberError('not_found');
+    if (target.withdrawnAt) throw new MemberError('already_withdrawn');
 
     const currentRole = await activeRoleOf(tx, targetUserId);
     if (currentRole === null) throw new MemberError('no_membership');
@@ -320,8 +320,13 @@ async function bumpSessionVersion(db: Db, userId: string): Promise<number | unde
 export async function revokeSessions(db: Db, actor: Actor, targetUserId: string): Promise<void> {
   requireAuthorized(actor, { kind: 'membership.manage' });
 
-  const [target] = await db.select({ id: users.id }).from(users).where(eq(users.id, targetUserId)).limit(1);
+  const [target] = await db
+    .select({ id: users.id, withdrawnAt: users.withdrawnAt })
+    .from(users)
+    .where(eq(users.id, targetUserId))
+    .limit(1);
   if (!target) throw new MemberError('not_found');
+  if (target.withdrawnAt) throw new MemberError('already_withdrawn');
 
   // 만료된 멤버십까지 본다 — 비활성화된 시스템관리자도 시스템관리자다(highestRoleOf 주석).
   const currentRole = await highestRoleOf(db, targetUserId);
@@ -360,8 +365,13 @@ export async function setMemberActive(db: Db, actor: Actor, targetUserId: string
   const touchesPrivileged = await db.transaction(async (tx) => {
     await lockMembershipChanges(tx);
 
-    const [target] = await tx.select({ id: users.id }).from(users).where(eq(users.id, targetUserId)).limit(1);
+    const [target] = await tx
+      .select({ id: users.id, withdrawnAt: users.withdrawnAt })
+      .from(users)
+      .where(eq(users.id, targetUserId))
+      .limit(1);
     if (!target) throw new MemberError('not_found');
+    if (target.withdrawnAt) throw new MemberError('already_withdrawn');
 
     // 두 값을 갈라 쓴다: **누가 건드릴 수 있는가**는 만료 포함 최고 역할로(비활성 sysadmin 을
     // 회장단이 되살리던 구멍 — highestRoleOf 주석), **마지막 권한자인가**는 지금 활성인 역할로.

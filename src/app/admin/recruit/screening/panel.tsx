@@ -178,6 +178,7 @@ export function RecruitScreeningPanel({ role, canEditNotice }: { role: Role; can
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'change_team',
+          cohortId: selectedCohortId,
           id,
           assignedTeam: newTeam,
         }),

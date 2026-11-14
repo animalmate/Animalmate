@@ -185,13 +185,22 @@ export async function bulkAssignSlots(
     .returning({ id: recruitApplicants.id, name: recruitApplicants.name, slotId: recruitApplicants.slotId });
 }
 
-export async function updateApplicantNearStation(id: string, nearStation: string) {
-  const [updated] = await db
-    .update(recruitApplicants)
-    .set({ nearStation })
-    .where(eq(recruitApplicants.id, id))
-    .returning();
-  return updated;
+export async function updateApplicantNearStation(cohortId: string, id: string, nearStation: string) {
+  return db.transaction(async (tx) => {
+    const scope = and(eq(recruitApplicants.id, id), eq(recruitApplicants.cohortId, cohortId));
+    const [before] = await tx
+      .select({ nearStation: recruitApplicants.nearStation })
+      .from(recruitApplicants)
+      .where(scope)
+      .for('update');
+    if (!before) return null;
+    const [updated] = await tx
+      .update(recruitApplicants)
+      .set({ nearStation })
+      .where(scope)
+      .returning();
+    return { before: before.nearStation ?? null, applicant: updated };
+  });
 }
 
 export interface ReviewMarkState {
@@ -243,22 +252,41 @@ export async function setReviewMark(
   });
 }
 
-export async function updateApplicantTeam(id: string, assignedTeam: string | null) {
-  const [updated] = await db
-    .update(recruitApplicants)
-    .set({ assignedTeam })
-    .where(eq(recruitApplicants.id, id))
-    .returning();
-  return updated;
+export async function updateApplicantTeam(cohortId: string, id: string, assignedTeam: string | null) {
+  return db.transaction(async (tx) => {
+    const scope = and(eq(recruitApplicants.id, id), eq(recruitApplicants.cohortId, cohortId));
+    const [before] = await tx
+      .select({ assignedTeam: recruitApplicants.assignedTeam })
+      .from(recruitApplicants)
+      .where(scope)
+      .for('update');
+    if (!before) return null;
+    const [updated] = await tx
+      .update(recruitApplicants)
+      .set({ assignedTeam })
+      .where(scope)
+      .returning();
+    return { before: before.assignedTeam ?? null, applicant: updated };
+  });
 }
 
-export async function bulkUpdateApplicantTeam(ids: string[], assignedTeam: string | null) {
-  if (ids.length === 0) return [];
-  return db
-    .update(recruitApplicants)
-    .set({ assignedTeam })
-    .where(inArray(recruitApplicants.id, ids))
-    .returning();
+export async function bulkUpdateApplicantTeam(cohortId: string, ids: string[], assignedTeam: string | null) {
+  if (ids.length === 0) return { beforeCount: 0, updated: [] };
+  return db.transaction(async (tx) => {
+    const scope = and(eq(recruitApplicants.cohortId, cohortId), inArray(recruitApplicants.id, ids));
+    const existing = await tx
+      .select({ id: recruitApplicants.id, assignedTeam: recruitApplicants.assignedTeam })
+      .from(recruitApplicants)
+      .where(scope)
+      .for('update');
+    if (existing.length === 0) return { beforeCount: 0, updated: [] };
+    const updated = await tx
+      .update(recruitApplicants)
+      .set({ assignedTeam })
+      .where(scope)
+      .returning();
+    return { beforeCount: existing.length, updated };
+  });
 }
 
 /**

@@ -25,22 +25,30 @@ export async function POST(req: Request): Promise<Response> {
   if (!isAuthorizedCron(req.headers.get('authorization'), process.env.CRON_SECRET)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
-  try {
-    const readiness = await runReadinessCheck(db, { mailer: defaultMailer() });
-    // 미접속 만료는 미완성 점검과 독립이다 — 한쪽이 실패해도 다른 쪽은 돌아야 하므로 순서만 나눠 둔다.
-    // (여기서 throw 되면 아래 정리까지 못 하지만, 다음 사이클이 하루 뒤에 다시 시도한다.)
-    const inactivityExpiry = await expireInactiveMemberships(db, { mailer: defaultMailer() });
-    // 챗봇 구멍 리포트는 **매일 호출하되 주 1회만 나간다**(주기 판정이 함수 안에 있다).
-    // 메일이 실패해도 다른 일이 끝난 뒤라 나머지 결과는 이미 반영돼 있다.
-    const chatbotGaps = await sendGapReport(db, { mailer: defaultMailer() });
-    await pruneRateLimits(db); // 지난 윈도의 레이트 리밋 카운터 정리(테이블이 무한히 자라지 않게)
-    return NextResponse.json({ readiness, inactivityExpiry, chatbotGaps });
-  } catch (e) {
-    // CRON_SECRET 뒤에 있고 응답은 pg_net 로그로만 간다 — 관제 디버깅용으로 원인을 그대로 싣는다
-    // (사용자 대면 라우트는 internalError 로 고정 문구만 내보낸다).
-    return NextResponse.json(
-      { error: 'readiness_check_failed', message: e instanceof Error ? e.message : String(e) },
-      { status: 500 }
-    );
-  }
+  // 4가지 유지보수 작업은 서로 독립이므로 각각 격리해 실행한다 — 한 작업 실패가 뒤 작업을 굶기지 않게.
+  const errors: Record<string, string> = {};
+  const run = async <T>(name: string, fn: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await fn();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      errors[name] = msg;
+      console.error(`[cron] ${name} failed`, e);
+      return null;
+    }
+  };
+
+  const readiness = await run('readiness', () => runReadinessCheck(db, { mailer: defaultMailer() }));
+  const inactivityExpiry = await run('inactivityExpiry', () => expireInactiveMemberships(db, { mailer: defaultMailer() }));
+  const chatbotGaps = await run('chatbotGaps', () => sendGapReport(db, { mailer: defaultMailer() }));
+  const pruned = await run('pruneRateLimits', async () => {
+    await pruneRateLimits(db);
+    return true;
+  });
+
+  const hasError = Object.keys(errors).length > 0;
+  return NextResponse.json(
+    { readiness, inactivityExpiry, chatbotGaps, pruned: pruned ?? false, ...(hasError ? { errors } : {}) },
+    { status: hasError ? 500 : 200 }
+  );
 }

@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/db/client';
 import { getCurrentActor } from '@/auth/current-user';
 import { isPrivileged } from '@/auth/permissions';
-import { getDocument, updateDocument, deleteDocument, PiiBlockedError, type DocumentPatch, type Visibility } from '@/rag/documents';
+import { getDocument, updateDocument, deleteDocument, DocumentNotFoundError, PiiBlockedError, type DocumentPatch, type Visibility } from '@/rag/documents';
 import { GeminiError } from '@/rag/gemini';
 import { PermissionError } from '@/auth/guard';
 import { internalError } from '@/http/errors';
@@ -52,11 +52,12 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     return NextResponse.json({ document: { id: doc.id, title: doc.title, visibility: doc.visibility } });
   } catch (e) {
     if (e instanceof PermissionError) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (e instanceof DocumentNotFoundError) return NextResponse.json({ error: 'not_found' }, { status: 404 });
     if (e instanceof PiiBlockedError) return NextResponse.json({ error: 'pii', findings: e.findings }, { status: 422 });
     if (e instanceof InputTooLongError) return NextResponse.json({ error: 'too_long', field: e.field, max: e.max }, { status: 400 });
     if (e instanceof GeminiError) {
       console.error('[api] PATCH /api/documents/[id] embed', e.status, e.message);
-      return NextResponse.json({ error: 'embed_failed', detail: e.message, status: e.status }, { status: 503 });
+      return NextResponse.json({ error: 'embed_failed' }, { status: 503 });
     }
     return internalError('PATCH /api/documents/[id]', e);
   }
@@ -71,6 +72,7 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
     return NextResponse.json({ ok: true });
   } catch (e) {
     if (e instanceof PermissionError) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    if (e instanceof DocumentNotFoundError) return NextResponse.json({ error: 'not_found' }, { status: 404 });
     return internalError('DELETE /api/documents/[id]', e);
   }
 }

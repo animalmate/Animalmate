@@ -25,10 +25,12 @@ export async function POST(req: Request): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   try {
-    const { semesterLabel, code } = await req.json();
+    const body = await req.json();
+    const semesterLabel = typeof body?.semesterLabel === 'string' ? body.semesterLabel.trim() : '';
+    const code = typeof body?.code === 'string' ? body.code.trim() : '';
     if (!semesterLabel) return NextResponse.json({ error: 'semester_label_required' }, { status: 400 });
-    checkLength('학기 이름', String(semesterLabel), LIMITS.semesterLabel);
-    const jc = await issueJoinCode(db, actor, { semesterLabel: String(semesterLabel), code: code ? String(code) : undefined });
+    checkLength('학기 이름', semesterLabel, LIMITS.semesterLabel);
+    const jc = await issueJoinCode(db, actor, { semesterLabel, code: code || undefined });
     return NextResponse.json({ ok: true, code: jc.code, semesterLabel: jc.semesterLabel });
   } catch (e) {
     if (e instanceof PermissionError) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
