@@ -2739,3 +2739,10 @@
      **팀장단(어느 팀이든 `position='leader'`) + 회장단**으로 좁혔다(`recruit.reviewMark` / `canMarkRecruitReview`).
    - 팀장단이 아닌 일반 운영진 화면에서는 체크박스와 보낼 팀 셀렉트를 `disabled` 로 잠근다.
    - 단위 테스트(`permissions.test.ts` 18번) 추가 — 전체 단위 842개 통과.
+
+172. **예약 큐 진입 시 둘러보기 자동 팝업을 없애고 `예약 흐름 보기` 버튼으로만 연다.** (2026-11-17, 사용자 요청)
+   - 매 세션이나 스누즈 만료마다 예약 큐를 가리며 먼저 뜨는 팝업을 걷어내고, 필요할 때 툴바의 `예약 흐름 보기`를
+     눌러 여는 방식으로 단순화했다. 자동 열림이 없어지면서 모달 하단의 `하루 동안 보지 않기` 체크박스와
+     `useReservationWalkthrough` 훅·스누즈 저장 규칙도 함께 제거했다.
+   - 같은 날, 2026-11-14(`9c58bfe`)에서 `recordScore`/`deleteScore` 트랜잭션 안으로 내린 `scoresLocked`
+     검사에 맞춰 `test/recruit-scoring.service.test.ts` 의 최종 확정 채점 테스트와 `status.ts` 주석을 갱신했다.

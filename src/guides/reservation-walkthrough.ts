@@ -1,5 +1,5 @@
 /**
- * 예약 흐름 둘러보기 — 예약 큐에서 뜨는 **스크린샷 슬라이드**의 원문과 표시 규칙.
+ * 예약 흐름 둘러보기 — 예약 큐 툴바의 `예약 흐름 보기` 버튼을 누르면 뜨는 **스크린샷 슬라이드**의 원문.
  *
  * 왜 도움말(`content.ts`)과 따로인가: 저것은 "이 화면에서 무엇을 하는가"를 글로 적은 것이고,
  * 이것은 **처음 맡은 사람에게 전 과정을 한 번 보여주는 것**이다. 예약은 화면 세 곳(큐 → 새 예약 →
@@ -135,51 +135,4 @@ export function shotPath(file: string): string {
 /** 자동 캡처가 쓰는 파일 이름 규칙. 캡처 스크립트와 화면이 같은 규칙을 봐야 짝이 맞는다. */
 export function autoShotFile(key: string, device: 'pc' | 'mobile'): string {
   return `${key}.${device}.png`;
-}
-
-// ── 언제 저절로 뜨는가 ────────────────────────────────────────────────────
-//
-// 세 가지가 서로 다른 이야기라 저장하는 곳도 다르다:
-//  - **하루 동안 보지 않기** = 하루짜리 약속 → localStorage(브라우저를 닫아도 남는다)
-//  - **그냥 닫기** = "지금은 됐다" → sessionStorage(탭을 닫으면 잊는다). 큐를 들락거릴 때마다
-//    다시 뜨면 그게 제일 성가시다.
-//  - **다시 보고 싶다** → 언제든 `예약 흐름 보기` 버튼. 스누즈 중에도 눌러서 열 수 있다.
-//
-// DB 에 두지 않는 이유: 이 값은 성가심을 줄이는 장치일 뿐 감사 대상이 아니다. 기기를 바꾸면
-// 다시 뜨는 쪽이 **안전한 실패**이기도 하다(그 기기에서는 아직 안 본 사람일 수 있다).
-
-export const SNOOZE_KEY = 'am.help.reservations.snoozedUntil';
-export const SESSION_KEY = 'am.help.reservations.closedThisSession';
-export const SNOOZE_MS = 24 * 60 * 60 * 1000;
-
-/** 저장된 값 읽기. 숫자가 아니거나 이미 지난 값은 없는 것으로 본다. */
-export function parseSnoozedUntil(raw: string | null, now: number): number | null {
-  if (!raw) return null;
-  const t = Number(raw);
-  if (!Number.isFinite(t) || t <= now) return null;
-  return t;
-}
-
-export function snoozeUntilFrom(now: number): number {
-  return now + SNOOZE_MS;
-}
-
-/**
- * 큐에 들어왔을 때 저절로 열 것인가.
- * 하루 스누즈가 살아 있거나 이 세션에서 이미 닫았으면 열지 않는다.
- */
-export function shouldAutoOpen(opts: {
-  now: number;
-  snoozedUntilRaw: string | null;
-  closedThisSession: boolean;
-}): boolean {
-  if (opts.closedThisSession) return false;
-  return parseSnoozedUntil(opts.snoozedUntilRaw, opts.now) === null;
-}
-
-/** 남은 스누즈를 사람 말로. 버튼 옆에 "내일 다시 보여드려요" 처럼 적는다. */
-export function snoozeRemainingLabel(snoozedUntil: number | null, now: number): string | null {
-  if (snoozedUntil === null || snoozedUntil <= now) return null;
-  const hours = Math.ceil((snoozedUntil - now) / (60 * 60 * 1000));
-  return `${hours}시간 뒤에 다시 보여드려요`;
 }

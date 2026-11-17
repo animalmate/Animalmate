@@ -43,13 +43,8 @@ function currentDevice(): Device {
 
 export function WalkthroughModal({
   onClose,
-  snoozed,
-  onToggleSnooze,
 }: {
   onClose: () => void;
-  /** 지금 "하루 동안 보지 않기"가 켜져 있는가. */
-  snoozed: boolean;
-  onToggleSnooze: (next: boolean) => void;
 }) {
   const [i, setI] = useState(0);
   // 캡처를 아직 안 돌린 장에서 깨진 이미지 아이콘이 뜨지 않게, 실패한 파일을 기억해 둔다.
@@ -105,32 +100,19 @@ export function WalkthroughModal({
         </span>
       }
       footer={
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* 요청대로 닫기만 있는 것이 아니라 하루를 통째로 미룰 수 있어야 한다.
-              체크하는 즉시 저장한다 — 체크만 하고 ✕ 로 닫아도 약속이 지켜지게. */}
-          <label className="flex min-h-tap cursor-pointer select-none items-center gap-2 text-[13px] text-ink-600">
-            <input
-              type="checkbox"
-              checked={snoozed}
-              onChange={(e) => onToggleSnooze(e.target.checked)}
-              className="h-4 w-4 rounded border-ink-400 accent-blue-600"
-            />
-            하루 동안 보지 않기
-          </label>
-          <div className="flex items-center gap-2">
-            <SecondaryButton type="button" onClick={() => go(i - 1)} disabled={i === 0}>
-              ← 이전
-            </SecondaryButton>
-            {i === last ? (
-              <Button type="button" onClick={onClose}>
-                다 봤어요
-              </Button>
-            ) : (
-              <Button type="button" onClick={() => go(i + 1)}>
-                다음 →
-              </Button>
-            )}
-          </div>
+        <div className="flex items-center justify-end gap-2">
+          <SecondaryButton type="button" onClick={() => go(i - 1)} disabled={i === 0}>
+            ← 이전
+          </SecondaryButton>
+          {i === last ? (
+            <Button type="button" onClick={onClose}>
+              다 봤어요
+            </Button>
+          ) : (
+            <Button type="button" onClick={() => go(i + 1)}>
+              다음 →
+            </Button>
+          )}
         </div>
       }
     >

@@ -25,7 +25,7 @@ import { eq, inArray } from 'drizzle-orm';
 import * as schema from '../src/db/schema';
 import { boards, events, memberships, postTemplates, scheduledPosts, teamMembers, teams, users } from '../src/db/schema';
 import { signSession, SESSION_COOKIE } from '../src/auth/session';
-import { WALK_STEPS, autoShotFile, SNOOZE_KEY } from '../src/guides/reservation-walkthrough';
+import { WALK_STEPS, autoShotFile } from '../src/guides/reservation-walkthrough';
 // 운영 DB 를 가리키면 여기서 던진다. 이 import 가 이 스크립트의 안전장치다.
 import { TEST_DATABASE_URL } from '../test/db-url';
 
@@ -392,11 +392,6 @@ async function main(): Promise<void> {
         locale: 'ko-KR',
       });
       await context.addCookies([cookie]);
-      // 둘러보기는 예약 큐에 들어가면 저절로 뜬다 — 찍으려는 화면을 자기가 덮는다.
-      // 페이지가 그려지기 전에 "하루 미룸"을 심어 아예 열리지 않게 한다(키는 훅과 같은 값).
-      await context.addInitScript((key: string) => {
-        window.localStorage.setItem(key, String(Date.now() + 3600_000));
-      }, SNOOZE_KEY);
       await capture(await context.newPage(), device);
       await context.close();
     }

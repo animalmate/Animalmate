@@ -1,16 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   WALK_STEPS,
-  SNOOZE_MS,
-  parseSnoozedUntil,
-  shouldAutoOpen,
-  snoozeUntilFrom,
-  snoozeRemainingLabel,
   shotPath,
   autoShotFile,
 } from './reservation-walkthrough';
-
-const NOW = new Date('2026-08-06T10:00:00Z').getTime();
 
 describe('예약 흐름 둘러보기 — 단계 목록', () => {
   it('키가 겹치지 않는다(캡처 파일 이름이 키라서 겹치면 한 장이 다른 장을 덮어쓴다)', () => {
@@ -52,43 +45,5 @@ describe('예약 흐름 둘러보기 — 단계 목록', () => {
       expect(s.shots.pc).toBe(autoShotFile(s.key, 'pc'));
       expect(s.shots.mobile).toBe(autoShotFile(s.key, 'mobile'));
     }
-  });
-});
-
-describe('예약 흐름 둘러보기 — 언제 저절로 뜨는가', () => {
-  it('처음 온 사람에게는 열린다', () => {
-    expect(shouldAutoOpen({ now: NOW, snoozedUntilRaw: null, closedThisSession: false })).toBe(true);
-  });
-
-  it('이 세션에서 이미 닫았으면 열지 않는다 — 큐를 들락거릴 때마다 뜨면 안 된다', () => {
-    expect(shouldAutoOpen({ now: NOW, snoozedUntilRaw: null, closedThisSession: true })).toBe(false);
-  });
-
-  it('하루 동안 보지 않기를 눌렀으면 그 사이에는 열지 않는다', () => {
-    const until = String(snoozeUntilFrom(NOW));
-    expect(shouldAutoOpen({ now: NOW + 3600_000, snoozedUntilRaw: until, closedThisSession: false })).toBe(false);
-  });
-
-  it('하루가 지나면 다시 열린다', () => {
-    const until = String(snoozeUntilFrom(NOW));
-    expect(shouldAutoOpen({ now: NOW + SNOOZE_MS + 1, snoozedUntilRaw: until, closedThisSession: false })).toBe(true);
-  });
-
-  it('저장값이 망가져 있으면 없는 것으로 본다(영영 안 뜨는 상태로 굳지 않게)', () => {
-    expect(parseSnoozedUntil('나중에', NOW)).toBeNull();
-    expect(parseSnoozedUntil('', NOW)).toBeNull();
-    expect(parseSnoozedUntil(null, NOW)).toBeNull();
-    expect(shouldAutoOpen({ now: NOW, snoozedUntilRaw: 'NaN', closedThisSession: false })).toBe(true);
-  });
-
-  it('이미 지난 시각은 없는 것으로 본다', () => {
-    expect(parseSnoozedUntil(String(NOW - 1), NOW)).toBeNull();
-  });
-
-  it('남은 시간을 사람 말로 알려준다', () => {
-    expect(snoozeRemainingLabel(snoozeUntilFrom(NOW), NOW)).toBe('24시간 뒤에 다시 보여드려요');
-    expect(snoozeRemainingLabel(NOW + 30 * 60_000, NOW)).toBe('1시간 뒤에 다시 보여드려요');
-    expect(snoozeRemainingLabel(null, NOW)).toBeNull();
-    expect(snoozeRemainingLabel(NOW - 1, NOW)).toBeNull();
   });
 });
