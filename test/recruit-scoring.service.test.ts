@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq, inArray, like } from 'drizzle-orm';
 import * as schema from '@/db/schema';
 import { users, recruitCohorts, recruitApplicants, recruitScores, screenNotes, auditLogs } from '@/db/schema';
-import { recordScore, deleteScore, getScoresForCohort } from '@/recruit/scores';
+import { recordScore, deleteScore, getScoresForCohort, ScoresLockedError } from '@/recruit/scores';
 import { aggregateScoresByApplicant } from '@/recruit/aggregate';
 import { purgeCohortApplicants, PurgeNotAllowedError } from '@/recruit/purge';
 import { listApplicantsByIds, listApplicantIdsByCohort, setAttendance } from '@/recruit/applicants';
@@ -125,14 +125,22 @@ suite('모집 채점 — 자동 상태 전이·집계·폐기 (실 DB)', () => {
     expect(await statusOf(id)).toBe('doc_pass');
   });
 
-  it('최종 결정된 지원자는 면접 점수를 지워도 상태가 되돌아가지 않는다', async () => {
-    // 결정을 뒤집는 것은 채점의 부작용이 아니라 회장단의 행위여야 한다.
-    const id = await makeApplicant('최종합격자', 'final_pass');
+  it('최종 결정된 지원자는 점수를 추가·수정·삭제할 수 없고 상태와 기존 점수가 유지된다', async () => {
+    // 결정을 뒤집거나 근거 점수를 사후에 고치는 일은 서비스 트랜잭션에서도 막는다(TOCTOU 방지).
+    const id = await makeApplicant('최종합격자', 'doc_pass');
     await recordScore(id, scorers[0]!, 'interview', 9.0);
-    expect(await statusOf(id)).toBe('final_pass');
+    expect(await statusOf(id)).toBe('interview_done');
 
-    await deleteScore(id, scorers[0]!, 'interview');
+    await db.update(recruitApplicants).set({ status: 'final_pass' }).where(eq(recruitApplicants.id, id));
+
+    await expect(recordScore(id, scorers[0]!, 'interview', 5.0)).rejects.toBeInstanceOf(ScoresLockedError);
+    await expect(recordScore(id, scorers[1]!, 'document', 6.0)).rejects.toBeInstanceOf(ScoresLockedError);
+    await expect(deleteScore(id, scorers[0]!, 'interview')).rejects.toBeInstanceOf(ScoresLockedError);
+
     expect(await statusOf(id)).toBe('final_pass');
+    const saved = await db.select().from(recruitScores).where(eq(recruitScores.applicantId, id));
+    expect(saved).toHaveLength(1);
+    expect(parseFloat(saved[0]!.score)).toBe(9.0);
   });
 
   it('서류 점수는 상태를 건드리지 않는다', async () => {
@@ -159,11 +167,9 @@ suite('모집 채점 — 자동 상태 전이·집계·폐기 (실 DB)', () => {
       applicantStatus: 'interview_done',
     });
 
-    // 최종 결정된 사람은 채점해도 상태가 유지된다 — 응답도 그 사실을 그대로 말한다.
+    // 최종 결정된 사람은 서비스 계층에서도 채점이 잠긴다.
     const done = await makeApplicant('응답상태-최종', 'final_pass');
-    expect(await recordScore(done, scorers[0]!, 'interview', 9.5)).toEqual({
-      applicantStatus: 'final_pass',
-    });
+    await expect(recordScore(done, scorers[0]!, 'interview', 9.5)).rejects.toBeInstanceOf(ScoresLockedError);
   });
 
   it('집계용 id 조회가 그 기수만, 전부 준다', async () => {
