@@ -1,4 +1,5 @@
 import 'server-only'; // service role 키를 다루므로 클라이언트 번들에 들어가면 안 된다.
+import { supabaseAuthHeaders } from './supabase-headers';
 
 // 모집 공고 포스터 이미지를 Supabase Storage 에 올린다.
 //
@@ -94,8 +95,7 @@ export async function uploadNoticeImage(
   const res = await fetch(`${base}/storage/v1/object/${NOTICE_BUCKET}/${path}`, {
     method: 'POST',
     headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
+      ...supabaseAuthHeaders(key),
       'Content-Type': contentType,
       'cache-control': 'public, max-age=31536000, immutable', // 경로에 난수가 있어 내용이 바뀌지 않는다
     },
@@ -119,7 +119,7 @@ export async function deleteNoticeImageByUrl(url: string): Promise<boolean> {
     if (!path) return false;
     const res = await fetch(`${base}/storage/v1/object/${NOTICE_BUCKET}/${path}`, {
       method: 'DELETE',
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      headers: supabaseAuthHeaders(key),
     });
     return res.ok;
   } catch {

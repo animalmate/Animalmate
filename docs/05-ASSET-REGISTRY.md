@@ -83,7 +83,8 @@
 ## 시크릿/키 인벤토리 (값 아님 — 위치·로테이션만)
 | 키 이름 | 용도 | 저장 위치 | 로테이션 주기 | 비고 |
 |---|---|---|---|---|
-| SUPABASE_SERVICE_ROLE_KEY | 서버 DB 접근 | Vercel 환경변수 + 금고 | 운영진 교체 시 | 서버 전용 |
+| SUPABASE_SERVICE_ROLE_KEY | Storage 호출(가이드북·공고 포스터). DB 접근은 이 키가 아니라 `DATABASE_URL` 이다 | Vercel 환경변수 + 금고 | 운영진 교체 시 | 서버 전용. **값은 새 형식 `sb_secret_…`**(2026-12-01 전환, 결정 185). 변수 이름만 옛 이름이다 |
+| SUPABASE_ANON_KEY | RLS 거부 증명 테스트(앱은 안 쓴다) | GitHub Actions 시크릿 + 로컬 `.env` | — | **값은 새 형식 `sb_publishable_…`**. 공개돼도 되는 키지만 관례대로 시크릿에 둔다 |
 | GEMINI_API_KEY | Gemini 생성+임베딩 호출 | Vercel 환경변수 + 금고 | 운영진 교체 시 | 한도 설정 |
 | NAVER_CLIENT_ID/SECRET | 카페 앱 | Vercel 환경변수 + 금고 | 운영진 교체 시 | |
 | TOKEN_ENCRYPTION_KEY | refresh token 암호화 | Vercel 환경변수 + 금고 | 신중히(재암호화 필요) | |

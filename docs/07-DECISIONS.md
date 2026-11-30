@@ -2971,3 +2971,23 @@
      (`fbee5bc`, 작성자 `animalmate-keepalive-bot`) — 만들어진 뒤 처음 실행된 경로다. ② `backup.yml` 성공(덤프 약 1.08MB, 복호화 확인,
      백업 리포 푸시), Node 20 경고 주석 0건. ③ **백업 토큰에는 만료일이 없다** — `HTTP 200, 만료 헤더 없음`. 그동안 "만료일을
      알 수 없다"로 남아 있던 항목이다. ④ `keepalive-test-db.yml` 성공. ⑤ 네이버 토큰 사전 점검을 운영 토큰으로 한 번 돌려 `ok`.
+
+185. **Supabase API 키를 새 형식(`sb_publishable_…`·`sb_secret_…`)으로 옮긴다.** (2026-12-01, 사용자 요청)
+   - 계기: Supabase 가 옛 `anon`·`service_role` 키(JWT)의 지원 중단을 2027년 초로 예고했다(제거일은 미공지, 문서상 옛 키는
+     직접 끄기 전까지 동작한다). 이 서비스는 2027-09 까지 손을 덜 대고 돌아가야 하므로 미리 옮긴다.
+   - **이 키가 하는 일은 좁다.** DB 접근은 전부 `DATABASE_URL`(Postgres 접속 문자열)이라 로그인·발행·모집·챗봇은 키와 무관하다.
+     키를 쓰는 곳은 둘뿐이다: Storage REST(가이드북·공고 포스터 — `SUPABASE_SERVICE_ROLE_KEY`)와 RLS 거부 증명 테스트(`SUPABASE_ANON_KEY`).
+   - **변수 이름은 그대로 두고 값만 바꾼다.** 이름까지 바꾸면 Vercel·CI·문서를 전부 고쳐야 하는데 얻는 것이 없다.
+     (`SUPABASE_SERVICE_ROLE_KEY` 에 `sb_secret_…` 이 들어 있는 것이 어색하지만, `env.example` 과 자산 대장에 적어 뒀다.)
+   - 헤더: 문서는 새 키를 "`apikey` 헤더로만 보내라"고 한다(JWT 가 아니라서 `Authorization` 에 실으면 JWT 로 읽으려는 쪽에서 실패).
+     `src/storage/supabase-headers.ts` 가 키 모양을 보고 고른다 — 새 키는 `apikey` 하나, 옛 키는 예전처럼 둘 다.
+     전환 중에 환경마다 값이 달라도(로컬은 새 키, Vercel 은 아직 옛 키) 같은 코드가 돈다.
+   - 실측(운영 프로젝트, 2026-12-01): 새 secret 키는 Storage 에서 `apikey` 만으로도, 양쪽에 다 실어도 받아 준다.
+     새 publishable 키로 Data API 를 부르면 `401` + `42501`(권한 없음)이다 — 옛 anon 키와 같은 거부다.
+     **공식 문서에는 Storage 가 새 키를 받는다는 명시가 없어서 직접 재 봤다.**
+   - 검증: ① 앱의 Storage 함수 12단계(서명 업로드 URL → 직접 PUT → 크기·서명 확인 → 서명 보기 URL → 서명 없는 주소 400 →
+     서버 내려받기 → 삭제 → 흔적 없음, 공고 이미지 올리기 → 공개 주소 → 삭제)를 새 키로 통과 — `_qa-verify/` 경로에 올렸다 지웠고
+     `team_guidebooks` 행은 만들지 않았다. ② RLS 거부 증명 103개를 새 publishable 키로 통과.
+   - CI 의 `SUPABASE_ANON_KEY` 시크릿을 새 키로 바꿨다. **Vercel 의 `SUPABASE_SERVICE_ROLE_KEY` 는 사람이 바꾸고 재배포해야 한다** —
+     그 전까지 운영은 옛 키로 돈다(코드는 둘 다 받는다).
+   - 옛 키 비활성화는 **아직 하지 않았다.** 운영을 새 키로 며칠 돌려 본 뒤 대시보드에서 끈다(되돌릴 수 있다).

@@ -1,4 +1,5 @@
 import 'server-only'; // service role 키를 다루므로 클라이언트 번들에 들어가면 안 된다.
+import { supabaseAuthHeaders } from './supabase-headers';
 
 // 팀 가이드북 PDF 를 Supabase Storage 에 둔다.
 //
@@ -43,7 +44,8 @@ function storageBase(): { base: string; key: string } {
   return { base, key };
 }
 
-const authHeaders = (key: string) => ({ apikey: key, Authorization: `Bearer ${key}` });
+// 키 종류(옛 JWT / 새 sb_secret_)에 맞는 헤더는 한 곳에서 정한다(supabase-headers.ts).
+const authHeaders = supabaseAuthHeaders;
 
 /**
  * 팀 가이드북이 놓일 버킷 내부 경로. 파일명은 **사용자 입력을 쓰지 않는다**

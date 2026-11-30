@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { describe, it, expect } from 'vitest';
 import postgres from 'postgres';
 import { RLS_ENV_READY } from './rls-env';
+import { supabaseAuthHeaders } from '@/storage/supabase-headers';
 
 // ── 목적 ───────────────────────────────────────────────────────────────
 // CLAUDE.md 규칙 #8: 전 테이블 RLS 활성화(정책 미부여 = 기본 거부). anon key 로는 어떤
@@ -40,7 +41,8 @@ async function listPublicTables(): Promise<PublicTable[]> {
 
 // PostgREST 를 anon key 로 호출(브라우저가 할 수 있는 최대치를 재현).
 function anonHeaders(): Record<string, string> {
-  return { apikey: ANON_KEY!, Authorization: `Bearer ${ANON_KEY}` };
+  // 옛 anon(JWT) 키든 새 sb_publishable_ 키든 앱과 같은 규칙으로 싣는다(supabase-headers.ts).
+  return supabaseAuthHeaders(ANON_KEY!);
 }
 
 async function anonSelect(table: string) {
