@@ -1026,14 +1026,14 @@ export async function signUpToFlash(
           canceledAt: null,
           canceledBy: null,
           placedBy: null,
-          applicantReadAt: new Date(),
+          applicantReadAt: sql`now()`, // DB 시계 — 이유는 markFlashRead 주석
         })
         .where(eq(flashSignups.id, existing.id));
       signupId = existing.id;
     } else {
       const [created] = await tx
         .insert(flashSignups)
-        .values({ flashId, userId: actor.userId, seq, status: 'confirmed', applicantReadAt: new Date() })
+        .values({ flashId, userId: actor.userId, seq, status: 'confirmed', applicantReadAt: sql`now()` })
         .returning({ id: flashSignups.id });
       signupId = created!.id;
     }
@@ -1282,16 +1282,22 @@ export async function broadcastFlashMessage(db: Db, actor: Actor, flashId: strin
 /**
  * 이 번개의 쪽지를 지금 다 봤다고 표시(배지 끄기). 개최자 자리와 신청자 자리를 동시에 찍는다 —
  * 한 사람이 둘 다일 수는 없지만, 어느 쪽인지 부르는 곳이 알 필요가 없어야 호출부가 단순해진다.
+ *
+ * ⚠ **읽음 시각은 DB 시계(`now()`)로 찍는다 — 앱 시계(`new Date()`)로 찍지 않는다**(2026-12-01, 07-DECISIONS 184).
+ * 안 읽은 쪽지는 `쪽지.created_at > 읽음 시각` 으로 세는데, 쪽지 시각은 DB 가 찍는다(`defaultNow()`).
+ * 읽음 시각만 앱 서버 시계로 찍으면 **두 시계의 차이만큼** 방금 본 쪽지가 "안 읽음"으로 남는다.
+ * 개발 PC 의 시계가 DB 보다 2.5초 느렸을 때 통합 테스트가 이것 때문에 실패했다 — 서버 시계가
+ * 조금이라도 느린 순간에는 운영에서도 배지가 꺼지지 않는다. 같은 시계 둘을 비교해야 한다.
+ * (신청할 때 찍는 `applicantReadAt` 도 같은 이유로 `now()` 다.)
  */
 export async function markFlashRead(db: Database, actor: Actor, flashId: string): Promise<void> {
   if (!actor.membershipActive) throw new PermissionError('membership_inactive');
-  const now = new Date();
   await db
     .update(flashHosts)
-    .set({ readAt: now })
+    .set({ readAt: sql`now()` })
     .where(and(eq(flashHosts.flashId, flashId), eq(flashHosts.userId, actor.userId)));
   await db
     .update(flashSignups)
-    .set({ applicantReadAt: now })
+    .set({ applicantReadAt: sql`now()` })
     .where(and(eq(flashSignups.flashId, flashId), eq(flashSignups.userId, actor.userId)));
 }
