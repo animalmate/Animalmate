@@ -246,13 +246,25 @@ select cron.schedule('publish-worker', '* * * * *', $$
 $$);
 
 -- ⚠ 잡 이름 `draft-generate`는 옛 "회차 자동 생성"에서 온 것으로 **지금 하는 일과 다르다.**
---    잡을 다시 등록하지 않으려고 이름만 유지한다. 실제 동작 = 일일 유지보수 3가지:
+--    잡을 다시 등록하지 않으려고 이름만 유지한다. 실제 동작 = 일일 유지보수 6가지:
 --      ① 발행 D-3/D-1 미완성 점검 + 팀장단 알림
 --      ② 1년 넘게 안 들어온 계정의 멤버십 강등 + 세션 무효화 (CLAUDE.md 필수원칙 #2)
---      ③ 지난 레이트 리밋 카운터 정리
+--      ③ 챗봇이 답하지 못한 질문 리포트(주 1회 회장단 메일)
+--      ④ 지난 레이트 리밋 카운터 정리
+--      ⑤ 만료된 지 7일 넘은 이메일 인증 코드 정리
+--      ⑥ 네이버 토큰 사전 점검 — 갱신이 안 되면 회장단에게 알림(실게시 환경에서만)
 select cron.schedule('draft-generate', '0 0 * * *', $$  -- UTC 00:00 = KST 09:00
   select net.http_post(
     url := 'https://<APP_URL>/api/cron/draft-generate',
+    headers := jsonb_build_object('Authorization','Bearer <CRON_SECRET>','Content-Type','application/json'),
+    body := '{}'::jsonb
+  );
+$$);
+
+-- 신입 모집 결과 안내 메일 워커(2026-08-26 등록). 대기열에서 조금씩 꺼내 보낸다.
+select cron.schedule('result-mails', '*/5 * * * *', $$
+  select net.http_post(
+    url := 'https://<APP_URL>/api/cron/result-mails',
     headers := jsonb_build_object('Authorization','Bearer <CRON_SECRET>','Content-Type','application/json'),
     body := '{}'::jsonb
   );

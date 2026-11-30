@@ -317,7 +317,7 @@ psql "$TEST_DATABASE_URL" -c "select count(*) as 지원자잔류 from recruit_ap
 
 ### 진짜 장애가 나서 운영 DB 를 되돌려야 할 때
 
-1. **먼저 멈춘다.** Supabase 에서 pg_cron 잡 2개를 `cron.unschedule` 하거나 Vercel 배포를 잠근다.
+1. **먼저 멈춘다.** Supabase 에서 앱을 부르는 pg_cron 잡 셋(`publish-worker`·`result-mails`·`draft-generate`)을 `cron.unschedule` 하거나 Vercel 배포를 잠근다.
    발행 워커가 도는 중에 DB 를 되돌리면 같은 공지가 카페에 다시 나갈 수 있고, 카페는 삭제 API 가 없다.
 2. 1단계로 백업 내용을 확인한다(어느 시점 데이터인지).
 3. `--to <운영 DIRECT_URL> --confirm` 으로 적용한다. 운영 DB 경고가 뜨고 10초를 기다린다.

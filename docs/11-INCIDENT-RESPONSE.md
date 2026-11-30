@@ -155,7 +155,7 @@ node scripts/bootstrap-token.mjs  # 암호화해서 naver_tokens 에 저장(.env
 
 **전체 절차는 `05-ASSET-REGISTRY.md` 「백업·복원」에 있다.** 여기서는 순서만 못 박는다.
 
-1. **먼저 멈춘다.** Supabase 에서 pg_cron 잡 2개를 `cron.unschedule` 하거나 Vercel 배포를 잠근다.
+1. **먼저 멈춘다.** Supabase 에서 앱을 부르는 pg_cron 잡 셋(`publish-worker`·`result-mails`·`draft-generate`)을 `cron.unschedule` 하거나 Vercel 배포를 잠근다.
    **발행 워커가 도는 중에 DB 를 되돌리면 같은 공지가 카페에 다시 나간다.**
 2. 백업 내용을 먼저 확인한다(어느 시점 데이터인지) — `node scripts/restore-backup.mjs`
 3. `--to <운영 DIRECT_URL> --confirm` 으로 적용. 운영 DB 경고가 뜨고 10초 기다린다
@@ -174,7 +174,7 @@ node scripts/bootstrap-token.mjs  # 암호화해서 naver_tokens 에 저장(.env
 | 잡 | 주기 | 안 돌면 생기는 일 |
 |---|---|---|
 | `publish` | 매분 | 예약 공지가 안 나간다 |
-| `draft-generate` | 매일 | 미완성 점검 알림·미접속 만료·레이트리밋 정리가 안 된다 |
+| `draft-generate` | 매일 | 미완성 점검 알림·미접속 만료·답 못한 질문 리포트·레이트리밋/인증 코드 정리·**네이버 토큰 사전 점검**이 안 된다 |
 | `result-mails` | 5분 | 결과 안내 메일이 대기열에 쌓인 채 나가지 않는다(지원자는 결과가 나온 줄 모른다) |
 | `purge-cron-history` | 매일 | 당장 멈추는 것은 없다. pg_cron 실행 기록이 다시 쌓여 DB 가 하루 약 0.7MB 씩 는다(무료 한도 500MB) |
 
