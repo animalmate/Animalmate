@@ -146,3 +146,20 @@ export async function verifyEmailCode(db: DB, args: VerifyCodeArgs): Promise<Otp
     .returning({ id: emailCodes.id });
   return consumed ? 'ok' : 'invalid';
 }
+
+/** 만료된 뒤 이만큼 지난 코드 행은 지운다. */
+export const EMAIL_CODE_RETENTION_DAYS = 7;
+
+/**
+ * 오래된 인증 코드 행 정리(일일 크론). 지운 행 수를 돌려준다.
+ *
+ * 왜 필요한가(2026-12-01, 07-DECISIONS 184): 코드는 10분이면 만료되는데 행은 한 번도 지워지지 않았다 —
+ * 가입·로그인을 시도한 **모든 이메일 주소**가 시각과 함께 영원히 남는다(운영 4개월에 167행).
+ * 용량은 작지만 "누가 언제 로그인을 시도했는가"의 기록이고, 쓸 일이 없는 개인정보는 들고 있지 않는다.
+ * 7일을 남기는 이유는 "코드가 안 온다"는 문의를 되짚을 시간이다. 쿨다운(60초)·시도 횟수는 최신 행만 본다.
+ */
+export async function pruneEmailCodes(db: DB, now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - EMAIL_CODE_RETENTION_DAYS * 86_400_000);
+  const rows = await db.delete(emailCodes).where(lt(emailCodes.expiresAt, cutoff)).returning({ id: emailCodes.id });
+  return rows.length;
+}
