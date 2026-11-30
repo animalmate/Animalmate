@@ -11,6 +11,12 @@ import { fetchWithRetry } from './retry-fetch';
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 export const EMBED_DIM = 768;
 
+// 시도 한 번의 제한 시간. 평소 임베딩은 1~2초, 생성은 1~5초다 — 그 열 배쯤에서 끊는다.
+// 없으면 응답 없이 매달린 호출이 Vercel 함수 한도(300초)까지 사용자를 붙잡는다(07-DECISIONS 184).
+// 재시도 2회를 합쳐 최악의 경우 임베딩 약 62초, 생성 약 92초 뒤에 오류로 끝난다.
+const EMBED_TIMEOUT_MS = 20_000;
+const GENERATE_TIMEOUT_MS = 30_000;
+
 function apiKey(): string {
   const k = process.env.GEMINI_API_KEY?.trim();
   if (!k) throw new GeminiError('GEMINI_API_KEY 가 설정되지 않았습니다(서버 환경변수).', 0);
@@ -65,7 +71,7 @@ async function embedInputs(texts: string[]): Promise<number[][]> {
         outputDimensionality: EMBED_DIM, // 필수(07-DECISIONS 15)
       })),
     }),
-  });
+  }, { timeoutMs: EMBED_TIMEOUT_MS });
   const body = (await res.json().catch(() => ({}))) as { embeddings?: EmbedResult['embedding'][]; error?: { message?: string } };
   if (!res.ok) throw new GeminiError(`임베딩 실패: ${body?.error?.message ?? res.status}`, res.status, body);
   const vecs = (body.embeddings ?? []).map((e) => e?.values ?? []);
@@ -139,7 +145,7 @@ export async function generate(args: GenerateArgs): Promise<GenerateResult> {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify(payload),
-  });
+  }, { timeoutMs: GENERATE_TIMEOUT_MS });
   const body = (await res.json().catch(() => ({}))) as {
     candidates?: { content?: { parts?: GenPart[] } }[];
     error?: { message?: string };

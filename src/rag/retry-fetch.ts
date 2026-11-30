@@ -25,6 +25,14 @@ export interface RetryDeps {
   /** 테스트용 주입. 기본은 실제 대기. */
   sleep?: (ms: number) => Promise<void>;
   delaysMs?: readonly number[];
+  /**
+   * **시도 한 번**의 제한 시간(ms). 넘기면 그 시도를 끊고 네트워크 오류처럼 다시 건다.
+   *
+   * 없으면 응답 없이 매달린 호출이 Vercel 함수 한도(300초)까지 사용자를 붙잡는다 — 재시도는
+   * "실패가 돌아왔을 때"만 듣기 때문에, 아무것도 돌아오지 않는 고장에는 타임아웃이 따로 있어야 한다.
+   * 최악의 총 소요는 `timeoutMs × 3 + 2초` 다.
+   */
+  timeoutMs?: number;
 }
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -42,7 +50,10 @@ export async function fetchWithRetry(url: string, init: RequestInit, deps: Retry
   for (let attempt = 0; ; attempt++) {
     const last = attempt >= delays.length;
     try {
-      const res = await doFetch(url, init);
+      // 시도마다 새 타임아웃을 건다(신호는 한 번 터지면 다시 못 쓴다). 호출부가 준 신호가 있으면 둘 중 먼저 터지는 쪽.
+      const timeout = deps.timeoutMs ? AbortSignal.timeout(deps.timeoutMs) : undefined;
+      const signal = timeout && init.signal ? AbortSignal.any([timeout, init.signal]) : (timeout ?? init.signal ?? undefined);
+      const res = await doFetch(url, signal ? { ...init, signal } : init);
       if (last || !isTransientStatus(res.status)) return res;
       // 버리는 응답의 본문을 닫아 연결을 놓아 준다(안 닫으면 다음 시도까지 소켓이 묶인다).
       await res.body?.cancel().catch(() => {});
