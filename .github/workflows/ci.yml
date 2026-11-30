@@ -48,7 +48,7 @@ jobs:
         env:
           TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-3.1-flash-lite
+          GEMINI_MODEL: gemini-3.5-flash-lite
           GEMINI_EMBEDDING_MODEL: gemini-embedding-2
           # 결과 조회 실패 카운터가 이름을 HMAC 으로 묶는 데 쓴다(결정 80). **비밀이 아니다** —
           # 여기서는 카운터 식별자를 만드는 용도뿐이라 값이 무엇이든 상관없고, 다만

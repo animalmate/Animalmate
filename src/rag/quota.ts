@@ -21,6 +21,8 @@ export const SETTING_KEYS = {
 
 // 기본값. 전역 분기 상한은 예산에서 역산: gemini-3.1-flash-lite 로 질의 1건 ≈ 1~2원(입력 2k+출력 300토큰 가정),
 // 분기 예산 1만원 ÷ ≈1.3원 ≈ 7700건 → 안전 마진 두고 6000. 회장단이 콘솔에서 조정 가능.
+// 2026-11-30 에 gemini-3.5-flash-lite 로 옮기면서 1건 ≈ 1.9원이 됐다(07-DECISIONS 175) — 상한을 꽉 채우면
+// 분기 약 1만 1천원이다. 실사용이 월 수십 건이라 상한값은 그대로 둔다.
 export const DEFAULTS = {
   enabled: true,
   dailyPerUser: 30,

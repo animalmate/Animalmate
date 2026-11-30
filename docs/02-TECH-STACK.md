@@ -12,7 +12,7 @@
 | 스케줄러 | **Supabase pg_cron + pg_net** | 분 단위 가능·무료. HTTP로 우리 API(CRON_SECRET 보호) 호출 |
 | DB/인증/벡터/스토리지 | Supabase Free | Postgres+pgvector+Auth(매직링크)+Storage. 무료 |
 | ORM | Drizzle | 서버리스 친화, 마이그레이션 파일 기반 |
-| LLM(생성) | **Gemini 3.1 Flash-Lite (유료 티어)** | 유료 티어로 확정. 프롬프트 캐싱으로 비용 절감. 하드 한도+알림 필수. **구형 2.0 계열 모델명 사용 금지**(코드·프롬프트·문서 전부 3.x 계열만). 코드는 `GEMINI_MODEL` 환경변수로 읽음(기본값 하드코딩 금지) |
+| LLM(생성) | **Gemini 3.5 Flash-Lite (유료 티어)** | 유료 티어로 확정. 2026-11-30 에 3.1 Flash-Lite 에서 옮겼다 — 3.1 은 빠르면 2027-05-07 에 종료된다(07-DECISIONS 175). 프롬프트 캐싱으로 비용 절감. 하드 한도+알림 필수. **구형 2.0 계열 모델명 사용 금지**(코드·프롬프트·문서 전부 3.x 계열만). 코드는 `GEMINI_MODEL` 환경변수로 읽음(기본값 하드코딩 금지) |
 | LLM(임베딩) | Gemini 최신 임베딩 모델 | 구형 2.0 계열 금지. 코드는 `GEMINI_EMBEDDING_MODEL` 환경변수로 읽음. 정확한 ID는 Phase 1에서 콘솔 확인 후 핀 고정 |
 | 이메일 | **Gmail SMTP(공용 계정 앱 비밀번호)** | 가입코드·알림·핸드오프. **Supabase Auth 커스텀 SMTP + 앱 알림 공용**. 무료 Gmail ~500통/일 한도(300명 규모 감내, 학기초 버스트만 유의) |
 | 모니터링 | UptimeRobot Free(5분 핑) + Sentry Free | 가동 감시 + keep-alive 겸용. 알림 = 공용 메일 |

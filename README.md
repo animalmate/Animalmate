@@ -280,7 +280,7 @@ select cron.schedule('purge-cron-history', '30 19 * * *',   -- UTC 19:30 = KST 0
    `GEMINI_API_KEY`/`GEMINI_MODEL`/`GEMINI_EMBEDDING_MODEL`, `NEXT_PUBLIC_APP_URL`,
    `NAVER_PUBLISH_DRY_RUN`.
    - **`GEMINI_MODEL`/`GEMINI_EMBEDDING_MODEL` 3개 다 필수** — 하나라도 빠지면 문서 저장·챗봇이 실패한다
-     (값은 `gemini-3.1-flash-lite` / `gemini-embedding-2`, `07-DECISIONS.md` 14·15).
+     (값은 `gemini-3.5-flash-lite` / `gemini-embedding-2`, `07-DECISIONS.md` 14·15·175).
    - **실카페 발행 전환됨**: Production `NAVER_PUBLISH_DRY_RUN=false`(실제 게시). 로컬 `.env`는 `true` 유지
      (개발 중 실수 게시 방지). 카페는 삭제 API가 없어 되돌릴 수 없다.
    - **제외**: `NAVER_REFRESH_TOKEN`(DB `naver_tokens`로 이관됨), `BACKUP_ENCRYPTION_KEY`(GitHub Actions 시크릿 전용).
