@@ -48,7 +48,7 @@
 
 | 영역 | 선택 |
 |---|---|
-| 프레임워크 | Next.js 15 (App Router) · TypeScript(strict) |
+| 프레임워크 | Next.js 16 (App Router) · TypeScript(strict) |
 | DB/인증기반 | Supabase (Postgres · pgvector · Storage) |
 | ORM/마이그레이션 | Drizzle |
 | 스케줄러 | Supabase **pg_cron + pg_net** → `/api/cron/*` (Vercel Cron 미사용) |

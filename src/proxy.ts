@@ -1,5 +1,8 @@
 // 요청마다 nonce 를 발급해 CSP 를 붙인다 — script-src 에서 'unsafe-inline' 을 없애기 위한 장치.
 //
+// 파일 이름: Next 16 이 `middleware` 규약을 `proxy` 로 바꿨다(07-DECISIONS 176). 하는 일은 그대로이고,
+// 문서·주석의 "미들웨어"는 이 파일을 가리킨다. 옛 이름으로 되돌리면 빌드 때 deprecated 경고가 난다.
+//
 // 왜 미들웨어인가(07-DECISIONS 10): 정적 헤더로는 nonce 를 매 요청 새로 만들 수 없다.
 // nonce 를 쓰면 Next 하이드레이션 인라인 스크립트에 그 nonce 가 붙고, 브라우저는 nonce 없는
 // 스크립트(=주입된 XSS)를 거부한다. 챗봇(1D)이 LLM 이 만든 문자열을 처음으로 화면에 렌더링하므로
@@ -28,7 +31,7 @@ const SUPABASE_ORIGIN = (() => {
   }
 })();
 
-export function middleware(request: NextRequest): NextResponse {
+export function proxy(request: NextRequest): NextResponse {
   // 상태를 바꾸는 API 요청은 우리 화면에서 왔을 때만 받는다(CSRF — 이유는 src/http/csrf.ts 머리 주석).
   // 라우트마다 넣으면 하나를 빠뜨리는 순간 구멍이 되므로 모든 API 가 지나는 여기서 한 번에 건다.
   if (
@@ -43,7 +46,8 @@ export function middleware(request: NextRequest): NextResponse {
     return NextResponse.json({ error: 'cross_site_request' }, { status: 403 });
   }
 
-  // Web Crypto(btoa)만 쓴다 — 미들웨어는 edge 런타임이라 Node Buffer 를 가정하지 않는다.
+  // Web Crypto(btoa)만 쓴다. proxy 는 Node 런타임에서 돈다(Next 16 — edge 를 고를 수 없다)지만,
+  // 런타임에 기대지 않는 표준 API 로 둔다. edge 였던 middleware 시절 코드 그대로다.
   const nonce = btoa(crypto.randomUUID());
   const isProd = process.env.NODE_ENV === 'production';
 

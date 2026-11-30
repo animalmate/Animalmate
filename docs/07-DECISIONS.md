@@ -2808,3 +2808,25 @@
      **Vercel 의 `GEMINI_MODEL` 은 사람이 바꾸고 재배포해야 한다** — 그 전까지 운영은 3.1 로 돈다(2027-05 까지는 동작한다).
    - 코드는 고치지 않았다. 모델 ID 는 env 로만 읽고(결정 14), 함수 호출의 `thoughtSignature` 는 모델이 준 파트를 그대로
      되돌리는 방식이라 모델이 바뀌어도 같다.
+
+176. **Next.js 15 → 16 으로 올린다(16.4.6) — 15 의 보안 릴리스가 2027-01-31 에 끝난다.** (2026-11-30, 사용자 승인)
+   - Next 15 는 Maintenance LTS 가 2026-10-21 에 끝났고 보안 릴리스만 2027-01-31 까지 연장돼 있다(nextjs.org/support-policy).
+     지원자 실명·연락처를 다루는 사이트가 그 뒤로 패치 없이 돌면 안 된다.
+   - 고친 것은 세 가지다:
+     1. **안 쓰는 `import React` 8개 제거.** Next 16 은 빌드할 때 tsconfig 의 `jsx` 를 `react-jsx` 로 **강제로 바꾼다.**
+        그러면 JSX 가 `React` 를 참조하지 않게 되어 `noUnusedLocals` 가 TS6133 으로 빌드를 멈춘다.
+        ⚠ `tsc --noEmit` 만으로는 미리 안 잡힌다 — tsconfig 가 바뀌는 시점이 `next build` 라서다(시험 업그레이드에서
+        타입체크는 통과하고 빌드만 죽었다). 그래서 tsconfig 를 손으로 먼저 맞춰 커밋했다(`jsx`, `.next/dev/types`).
+     2. **`next.config.mjs` 의 `eslint` 키 제거.** Next 16 은 빌드에서 lint 를 돌리지 않고 키 자체가 없어졌다.
+     3. **`src/middleware.ts` → `src/proxy.ts`, 함수 `middleware` → `proxy`.** 옛 이름도 아직 동작하지만 deprecated 다.
+        **proxy 는 Node 런타임에서 돈다**(edge 를 고를 수 없다). 이 파일은 Web Crypto 만 써서 내용은 그대로 옮겨졌다.
+   - 검증: typecheck·lint 0, 단위 860, `next build` 경고 0. `next start` 로 띄워 ① 모든 `<script>` 가 응답 헤더와 같은
+     nonce 를 달고 ② 요청마다 nonce 가 새로 나오고 ③ 교차 출처 POST 가 403 `cross_site_request` 로 막히고
+     ④ 정적 보안 헤더 3종이 붙는 것을 확인했다. 통합·RLS 는 CI 에서, 운영 배포는 푸시 뒤에 확인한다.
+   - 알아 둘 것:
+     - **지원 브라우저 하한이 올라갔다** — Chrome·Edge·Firefox 111+, Safari 16.4+(2023-03 이후). iOS 15 이하에 머문 기기는
+       지원 대상에서 빠진다.
+     - 번들러 기본값이 Turbopack 이다. `next.config` 에 `webpack` 설정을 넣으면(플러그인이 넣어도) 빌드가 실패한다.
+     - 미들웨어가 edge 에서 Node 함수로 옮겨졌다. **Vercel 사용량 집계가 달라졌는지는 확인하지 못했다** — 배포 뒤
+       Vercel Usage 화면을 한 번 본다. Hobby 포함량은 월 함수 호출 100만·Active CPU 4시간이고, 넘기면 **자동으로 풀리지
+       않고 정지 상태로 남는다**(503 `DEPLOYMENT_PAUSED`). 크론·헬스체크만으로 월 약 6만 요청이 들어온다.

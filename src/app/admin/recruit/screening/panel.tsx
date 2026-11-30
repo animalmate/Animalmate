@@ -2,7 +2,7 @@
 
 import { HelpButton } from '@/components/help-button';
 import { isPrivileged, type Role } from '@/auth/permissions';
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useTeams } from '@/components/use-teams';
 import { matchesTeamFilter } from '@/recruit/team-filter';
 import type { ApplicantAggregate } from '@/recruit/aggregate';

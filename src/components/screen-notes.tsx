@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Icon } from './icon';
 import { AutoGrowTextarea } from './auto-grow-textarea';
 import { buildNoteKey, ALL_TEAMS } from '@/recruit/note-keys';
