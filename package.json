@@ -23,7 +23,7 @@
     "db:reset:test": "node scripts/reset-test-db.mjs"
   },
   "dependencies": {
-    "drizzle-orm": "^0.38.4",
+    "drizzle-orm": "^0.45.4",
     "next": "^16.4.6",
     "nodemailer": "^10.6.2",
     "postgres": "^3.4.5",
@@ -42,7 +42,7 @@
     "autoprefixer": "^10.5.4",
     "cross-env": "^10.1.0",
     "dotenv": "^16.4.7",
-    "drizzle-kit": "^0.30.2",
+    "drizzle-kit": "^0.31.11",
     "eslint": "^10.8.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "postcss": "^8.5.30",

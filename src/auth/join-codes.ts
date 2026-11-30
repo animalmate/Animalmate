@@ -43,10 +43,20 @@ export class DuplicateJoinCodeError extends Error {
   }
 }
 
-/** postgres 드라이버 오류가 join_codes.code 의 unique 위반인지. 순수 판별(테스트 가능). */
+/**
+ * 오류가 join_codes.code 의 unique 위반인지. 순수 판별(테스트 가능).
+ *
+ * ⚠ **`cause` 까지 본다.** drizzle-orm 0.44 부터는 드라이버 오류를 `DrizzleQueryError` 로 감싸 던지고,
+ * Postgres 가 준 `code`·`constraint_name` 은 **`cause` 에만** 남는다(감싼 쪽에는 없다 — 2026-12-01 테스트 DB 실측).
+ * 감싼 것만 보면 이 판별이 늘 거짓이 되어, 동시 발급 경쟁에서 409 대신 500 이 나간다(07-DECISIONS 183).
+ * 감싸지 않은 옛 모양도 그대로 받는다 — 드라이버를 직접 쓰는 자리나 버전이 달라졌을 때를 위해서다.
+ */
 export function isDuplicateCodeError(e: unknown): boolean {
-  const err = e as { code?: unknown; constraint_name?: unknown } | null;
-  return err?.code === '23505' && err?.constraint_name === 'join_codes_code_unique';
+  const hit = (x: unknown) => {
+    const err = x as { code?: unknown; constraint_name?: unknown } | null;
+    return err?.code === '23505' && err?.constraint_name === 'join_codes_code_unique';
+  };
+  return hit(e) || hit((e as { cause?: unknown } | null)?.cause);
 }
 
 /** 직접 지정한 가입코드를 정규화(대문자·공백 제거)하고 형식을 강제한다. */

@@ -65,4 +65,21 @@ describe('isDuplicateCodeError', () => {
     expect(isDuplicateCodeError(null)).toBe(false);
     expect(isDuplicateCodeError(undefined)).toBe(false);
   });
+
+  // drizzle-orm 0.44+ 가 실제로 던지는 모양(2026-12-01 테스트 DB 실측): 바깥은 `Failed query: …` 메시지뿐이고
+  // code·constraint_name 은 cause(PostgresError)에만 있다. 이 모양을 못 알아보면 동시 발급 경쟁이 500 으로 나간다.
+  describe('감싼 오류(DrizzleQueryError 모양)', () => {
+    const wrap = (cause: unknown) => Object.assign(new Error('Failed query: insert into "join_codes" …'), { cause });
+
+    it('cause 가 code 컬럼 unique 위반이면 참', () => {
+      expect(isDuplicateCodeError(wrap({ code: '23505', constraint_name: 'join_codes_code_unique' }))).toBe(true);
+    });
+
+    it('cause 가 다른 제약·다른 오류면 거짓', () => {
+      expect(isDuplicateCodeError(wrap({ code: '23505', constraint_name: 'join_codes_single_active' }))).toBe(false);
+      expect(isDuplicateCodeError(wrap({ code: '23502', constraint_name: 'join_codes_code_unique' }))).toBe(false);
+      expect(isDuplicateCodeError(wrap(new Error('connection reset')))).toBe(false);
+      expect(isDuplicateCodeError(wrap(undefined))).toBe(false);
+    });
+  });
 });
