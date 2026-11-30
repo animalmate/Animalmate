@@ -3,7 +3,7 @@
 // (요일 계산 회귀는 이미 한 번 사용자에게 나갔다 — 2026-07-31.)
 
 import { describe, it, expect } from 'vitest';
-import { weekdayOf, kstToday, kstLocalToInstant, instantToKstLocal, kstDateTimeLabel } from './kst-date';
+import { weekdayOf, kstToday, semesterLabelOf, kstLocalToInstant, instantToKstLocal, kstDateTimeLabel } from './kst-date';
 
 describe('weekdayOf', () => {
   it('날짜 문자열의 요일을 KST 기준으로 준다', () => {
@@ -13,6 +13,25 @@ describe('weekdayOf', () => {
 
   it('형식이 틀리면 빈 문자열', () => {
     expect(weekdayOf('9/30')).toBe('');
+  });
+});
+
+describe('semesterLabelOf', () => {
+  it('3~8월은 그 해 1학기, 9~12월은 그 해 2학기', () => {
+    expect(semesterLabelOf(new Date('2027-03-02T00:00:00Z'))).toBe('2027-1');
+    expect(semesterLabelOf(new Date('2027-08-31T00:00:00Z'))).toBe('2027-1');
+    expect(semesterLabelOf(new Date('2027-09-01T00:00:00Z'))).toBe('2027-2');
+    expect(semesterLabelOf(new Date('2027-12-31T00:00:00Z'))).toBe('2027-2');
+  });
+
+  it('1·2월은 전년도 2학기다(겨울방학)', () => {
+    expect(semesterLabelOf(new Date('2027-01-15T00:00:00Z'))).toBe('2026-2');
+    expect(semesterLabelOf(new Date('2027-02-28T00:00:00Z'))).toBe('2026-2');
+  });
+
+  it('경계는 KST 로 센다 — UTC 2월 28일 15시는 KST 3월 1일이다', () => {
+    expect(semesterLabelOf(new Date('2027-02-28T15:00:00Z'))).toBe('2027-1');
+    expect(semesterLabelOf(new Date('2027-02-28T14:59:00Z'))).toBe('2026-2');
   });
 });
 

@@ -7,6 +7,7 @@ import { Icon } from '@/components/icon';
 import { suggestNextPanelName } from '@/recruit/display';
 import { StepHeading, AssignProgress } from './step-heading';
 import { timeAxisOf } from '@/recruit/timetable';
+import { kstToday } from '@/lib/kst-date';
 import type { DutyRow } from '@/recruit/duty-rules';
 import { isPrivileged } from '@/auth/permissions';
 import { TimetableModal } from './timetable-modal';
@@ -39,7 +40,8 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
 
   // 조 만들기 입력 폼 (10분 단위 시각 선택)
   const [panelName, setPanelName] = useState('A조');
-  const [slotDate, setSlotDate] = useState('2026-08-01');
+  // 기본값은 오늘(KST). 예전에는 '2026-08-01' 이 박혀 있어서, 다음 기수부터는 달력을 1년씩 넘겨야 했다.
+  const [slotDate, setSlotDate] = useState(() => kstToday());
   const [slotTime, setSlotTime] = useState('14:00');
   const [slotEndTime, setSlotEndTime] = useState('18:00');
   const [slotDuration, setSlotDuration] = useState('20');

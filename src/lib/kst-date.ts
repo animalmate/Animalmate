@@ -21,6 +21,18 @@ export function kstToday(now: Date = new Date()): string {
   return new Date(now.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
+/**
+ * KST 기준 지금 학기의 라벨 예시(`2027-1`). 3~8월이 1학기, 9~2월이 2학기 — 1·2월은 **전년도** 2학기다.
+ * 화면의 입력 예시에 쓴다. 예시를 `2026-1` 로 박아 두면 해가 바뀐 뒤에도 그대로 따라 적게 된다.
+ */
+export function semesterLabelOf(now: Date = new Date()): string {
+  const kst = new Date(now.getTime() + 9 * 3600 * 1000);
+  const year = kst.getUTCFullYear();
+  const month = kst.getUTCMonth() + 1;
+  if (month <= 2) return `${year - 1}-2`;
+  return month <= 8 ? `${year}-1` : `${year}-2`;
+}
+
 // ── KST 벽시계 ↔ 순간(Date) ────────────────────────────────────────────
 //
 // 왜 필요한가: 화면의 `datetime-local` 은 **브라우저 시간대**의 벽시계 문자열을 준다.
