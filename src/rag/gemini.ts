@@ -6,6 +6,7 @@
 
 import 'server-only';
 import { documentEmbedInput, queryEmbedInput } from './embed-format';
+import { fetchWithRetry } from './retry-fetch';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 export const EMBED_DIM = 768;
@@ -53,7 +54,8 @@ interface EmbedResult {
 async function embedInputs(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return [];
   const name = `models/${embeddingModel()}`;
-  const res = await fetch(`${API}/${name}:batchEmbedContents`, {
+  // 일시 오류(429·5xx·네트워크)는 2회까지 다시 건다(규칙 #5, retry-fetch.ts). 임베딩은 부작용이 없다.
+  const res = await fetchWithRetry(`${API}/${name}:batchEmbedContents`, {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify({
@@ -131,7 +133,9 @@ export async function generate(args: GenerateArgs): Promise<GenerateResult> {
   if (args.tools?.length) {
     payload.tools = [{ functionDeclarations: args.tools }];
   }
-  const res = await fetch(`${API}/${name}:generateContent`, {
+  // 일시 오류는 2회까지 다시 건다(규칙 #5). 생성도 같은 요청을 다시 보내 상태가 바뀌는 것이 없다 —
+  // tool 실행은 이 함수 밖(호출부)에서 일어나므로 여기서 다시 걸어도 tool 이 두 번 돌지 않는다.
+  const res = await fetchWithRetry(`${API}/${name}:generateContent`, {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify(payload),
