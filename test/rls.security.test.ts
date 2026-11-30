@@ -81,6 +81,24 @@ suite('RLS 기본 거부 — 전 public 테이블', () => {
     expect(tables.length).toBeGreaterThan(0);
   });
 
+  // **키가 살아 있는지 먼저 본다.** 이 스위트는 "거부되는가"만 확인하는데, 죽은 키(지워진 키·오타·다른
+  // 프로젝트의 키)는 게이트웨이가 모든 요청을 401 로 돌려보낸다 — 그러면 아래 검사가 **전부 통과한다.**
+  // RLS 가 꺼져 있어도 초록이다. 아무것도 증명하지 않는 초록이고, 이 리포가 가장 경계하는 종류다.
+  // 2026-12-01 에 실제로 그렇게 됐다: 시크릿에 넣은 키가 그 사이 대시보드에서 지워져 `Unregistered API key`
+  // 로 거부되고 있었는데 103개가 그대로 통과했다(07-DECISIONS 185).
+  // 유효한 키는 `/auth/v1/health` 에서 200 을 받는다(죽은 키는 401). 테이블 권한과 무관한 경로라
+  // "키는 살아 있고, 그 키로 테이블은 못 읽는다"를 따로따로 확인할 수 있다.
+  it('API 키가 살아 있다 — 죽은 키로는 아래의 거부 증명이 성립하지 않는다', async () => {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/health`, { headers: anonHeaders() });
+    const text = res.ok ? '' : (await res.text()).slice(0, 160);
+    expect(
+      res.status,
+      `SUPABASE_ANON_KEY 를 Supabase 가 받아 주지 않는다(${res.status} ${text}).\n` +
+        '  키가 지워졌거나 값이 틀렸다. 이 상태에서는 모든 요청이 401 이라 나머지 검사가 헛통과한다.\n' +
+        '  대시보드 Settings > API Keys 의 publishable 키를 .env 와 Actions 시크릿에 다시 넣을 것.'
+    ).toBe(200);
+  });
+
   for (const t of tables) {
     describe(`테이블: ${t.tablename}`, () => {
       it('RLS 가 활성화되어 있다(rowsecurity=true)', () => {
