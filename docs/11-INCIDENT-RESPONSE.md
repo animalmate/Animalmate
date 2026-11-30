@@ -176,11 +176,16 @@ node scripts/bootstrap-token.mjs  # 암호화해서 naver_tokens 에 저장(.env
 | `publish` | 매분 | 예약 공지가 안 나간다 |
 | `draft-generate` | 매일 | 미완성 점검 알림·미접속 만료·레이트리밋 정리가 안 된다 |
 | `result-mails` | 5분 | 결과 안내 메일이 대기열에 쌓인 채 나가지 않는다(지원자는 결과가 나온 줄 모른다) |
+| `purge-cron-history` | 매일 | 당장 멈추는 것은 없다. pg_cron 실행 기록이 다시 쌓여 DB 가 하루 약 0.7MB 씩 는다(무료 한도 500MB) |
+
+> `purge-cron-history` 만 예외로 **`/api/cron/*` 를 거치지 않는 순수 SQL 잡**이다 — pg_cron 자신의
+> 실행 기록을 지울 뿐 앱 로직이 없다(결정 174). 그래서 `CRON_SECRET` 과 무관하고 Vercel 이 내려가 있어도 돈다.
 
 확인:
 ```sql
 select jobid, jobname, schedule, active from cron.job;
-select * from cron.job_run_details order by start_time desc limit 20;  -- status 확인
+select * from cron.job_run_details order by start_time desc limit 20;  -- status 확인(기록은 30일치만 남는다)
+select count(*), min(start_time) from cron.job_run_details;  -- 가장 오래된 기록이 30일을 크게 넘으면 정리 잡이 안 도는 것
 ```
 - `active = false` 면 다시 켠다
 - 호출은 되는데 401 이면 **`CRON_SECRET` 이 Supabase 쪽과 Vercel 쪽에서 서로 다르다.** 양쪽을 맞춘다

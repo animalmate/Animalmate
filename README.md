@@ -257,6 +257,14 @@ select cron.schedule('draft-generate', '0 0 * * *', $$  -- UTC 00:00 = KST 09:00
     body := '{}'::jsonb
   );
 $$);
+
+-- pg_cron 은 잡이 돌 때마다 `cron.job_run_details` 에 한 줄을 남기고 **스스로 지우지 않는다.**
+-- 매분 도는 잡이 있어 하루 약 1,700행(0.7MB)씩 쌓인다 — 2026-11-30 실측으로 DB 115MB 중 92MB 가
+-- 이 표였다(07-DECISIONS 174). 30일 지난 기록을 매일 지운다.
+-- 앱 로직이 없는 **순수 SQL 잡**이라 `/api/cron/*` 를 거치지 않는다(플레이스홀더도 없다).
+-- ⚠ 이 잡은 백업에 들어 있지 않다 — 프로젝트를 새로 만들면 여기서 다시 등록한다.
+select cron.schedule('purge-cron-history', '30 19 * * *',   -- UTC 19:30 = KST 04:30
+  $$delete from cron.job_run_details where start_time < now() - interval '30 days'$$);
 ```
 
 - `CRON_SECRET`은 앱 환경변수와 동일해야 한다(불일치 시 401).
