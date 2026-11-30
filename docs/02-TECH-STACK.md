@@ -111,5 +111,5 @@ SMTP_HOST= / SMTP_PORT= / SMTP_USER= / SMTP_PASS= / SMTP_FROM=   # Gmail 공용 
 
 ## 7. 계정·이관 원칙 (요약 — 상세는 자산 대장)
 - 모든 인프라 계정은 동아리 공용 이메일 소유. GitHub는 Organization, 개발자는 멤버.
-- 운영진 교체 시 로테이션: 비밀번호 전체 → API 키 재발급 → CRON_SECRET/암호화 키 →
+- 운영진 교체 시 로테이션: API 키 재발급 → CRON_SECRET/암호화 키 →
   복구 전화번호 → 결제수단. 절차는 인수인계 문서에.
