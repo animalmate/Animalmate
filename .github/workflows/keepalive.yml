@@ -30,6 +30,13 @@ on:
     # (2026-11-15 실행은 03:00 예정이 10:34 에 돌았다).
     - cron: '20 3 * * 3'
   workflow_dispatch:
+    inputs:
+      # 빈 커밋을 미는 경로는 개발이 45일 넘게 멈춰야만 실행된다 — 평소에는 한 번도 돌지 않는 코드다.
+      # 액션 버전을 올리거나 브랜치 보호 규칙을 바꾼 뒤에는 이걸 켜고 한 번 돌려, 푸시가 실제로 되는지 본다.
+      force:
+        description: '나이와 무관하게 빈 커밋을 민다(푸시 경로 점검용)'
+        type: boolean
+        default: false
 
 concurrency:
   group: keepalive
@@ -41,7 +48,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 마지막 커밋 나이 확인
         id: age
@@ -56,7 +63,7 @@ jobs:
       # 문자열 출력이라 fromJSON 으로 숫자로 바꿔 비교한다. 그냥 비교하면 '9' >= 45 같은
       # 문자열 비교가 될 여지가 있다.
       - name: 45일 넘었으면 빈 커밋으로 타이머 되돌리기
-        if: fromJSON(steps.age.outputs.days) >= 45
+        if: fromJSON(steps.age.outputs.days) >= 45 || inputs.force
         run: |
           set -euo pipefail
           git config user.name "animalmate-keepalive-bot"
@@ -67,5 +74,5 @@ jobs:
           echo "빈 커밋을 밀었다. 60일 타이머가 오늘부터 다시 간다."
 
       - name: 아직 여유 있음
-        if: fromJSON(steps.age.outputs.days) < 45
+        if: fromJSON(steps.age.outputs.days) < 45 && !inputs.force
         run: echo "마지막 커밋이 ${{ steps.age.outputs.days }}일 전 — 아무것도 하지 않는다."

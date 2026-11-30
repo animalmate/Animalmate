@@ -41,13 +41,17 @@ jobs:
     # 별도 PAT(BACKUP_REPO_TOKEN)를 쓰므로 여기에 write 를 줄 이유가 없다.
     permissions:
       contents: read
+    outputs:
+      token_warn: ${{ steps.token.outputs.warn }}
+      token_days: ${{ steps.token.outputs.days }}
+      token_expires: ${{ steps.token.outputs.expires }}
     steps:
       - name: 메인 리포 체크아웃(보존 정책 스크립트용)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - run: npm ci
@@ -136,6 +140,33 @@ jobs:
             exit 1
           fi
           rm -f clone.err
+
+      # 백업 리포 토큰(fine-grained PAT)은 **만료일이 있다.** 만료되면 위 스텝이 실패하고 이슈가 생기지만,
+      # 그때는 이미 백업이 한 번 빠진 뒤다. GitHub 은 토큰으로 부른 API 응답에 만료 시각을 헤더로 실어 주므로
+      # (`github-authentication-token-expiration`) 매번 읽어 로그에 찍고, 30일 안쪽이면 아래 token-expiring 잡이
+      # 미리 이슈를 만든다. **이 스텝은 백업을 막지 않는다** — 확인에 실패해도 덤프는 그대로 간다.
+      - name: 백업 토큰 만료일 확인
+        id: token
+        continue-on-error: true
+        env:
+          BACKUP_REPO_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
+        run: |
+          set -uo pipefail
+          EXP="$(curl -sS -o /dev/null -D - \
+                   -H "Authorization: Bearer ${BACKUP_REPO_TOKEN}" \
+                   -H 'Accept: application/vnd.github+json' \
+                   https://api.github.com/repos/animalmate/animalmate-backups \
+                 | tr -d '\r' | awk -F': ' 'tolower($1)=="github-authentication-token-expiration" {print $2}')"
+          if [ -z "$EXP" ]; then
+            echo "만료일 헤더가 없다 — 만료가 없는 토큰이거나 확인하지 못했다."
+            exit 0
+          fi
+          DAYS=$(( ( $(date -u -d "$EXP" +%s) - $(date -u +%s) ) / 86400 ))
+          echo "백업 토큰 만료: ${EXP} (남은 ${DAYS}일)"
+          echo "days=${DAYS}" >> "$GITHUB_OUTPUT"
+          # 임박 여부는 여기서 판정해 문자열로 넘긴다(잡 조건에서 빈 값을 숫자로 바꾸다 터지지 않게).
+          if [ "$DAYS" -le 30 ]; then echo "warn=true" >> "$GITHUB_OUTPUT"; fi
+          echo "expires=${EXP}" >> "$GITHUB_OUTPUT"
 
       # 덤프 → gzip → gpg 를 **한 파이프라인**으로 흘린다. 평문 .sql 이 디스크에 닿는 순간이 없다.
       # 암호는 argv 가 아니라 fd 3 으로 넣는다(ps 로 보이지 않게). 프로세스 치환이라 임시 파일도 없다.
@@ -253,7 +284,7 @@ jobs:
       issues: write
     steps:
       - name: 실패 이슈 생성·배정
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           # 인수인계 때 리포 변수 ALERT_ASSIGNEE 만 바꾸면 담당자가 옮겨간다.
           # 기본값은 동아리 공용 계정이다 — 변수가 지워져도 떠난 개인 계정으로 돌아가지 않게.
@@ -303,6 +334,60 @@ jobs:
             } catch (e) {
               // 담당자 계정이 사라졌거나 권한이 없으면 배정만 실패한다. 그때 알림 자체를
               // 포기하면 이 잡을 만든 이유가 없어지므로, 배정 없이라도 이슈는 남긴다.
+              core.warning(`배정 실패(${e.message}) — 배정 없이 이슈만 만든다.`);
+              const { data: issue } = await github.rest.issues.create({
+                ...context.repo, title, body, labels: [label],
+              });
+              core.notice(`이슈 #${issue.number} 생성 (배정 없음).`);
+            }
+
+  # ── 토큰 만료 임박 알림 ─────────────────────────────────────────────────────
+  # 백업 리포 토큰이 30일 안에 만료되면 **실패하기 전에** 이슈를 만든다. 실패 알림(alert)과 같은 방식이고
+  # (GITHUB_TOKEN + issues:write, 담당자 배정), 열려 있는 이슈가 있으면 새로 만들지 않는다.
+  # ⚠ 이 리포는 public 이라 이슈도 공개된다 — 본문에는 날짜와 절차만 적는다.
+  token-expiring:
+    needs: dump
+    if: always() && needs.dump.outputs.token_warn == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: 만료 임박 이슈 생성·배정
+        uses: actions/github-script@v9
+        env:
+          ALERT_ASSIGNEE: ${{ vars.ALERT_ASSIGNEE || 'animalmate1' }}
+          TOKEN_DAYS: ${{ needs.dump.outputs.token_days }}
+          TOKEN_EXPIRES: ${{ needs.dump.outputs.token_expires }}
+        with:
+          script: |
+            const label = 'backup-token-expiring';
+            const { data: open } = await github.rest.issues.listForRepo({
+              ...context.repo, state: 'open', labels: label, per_page: 1,
+            });
+            if (open.length > 0) {
+              core.notice(`이미 열린 이슈 #${open[0].number} 가 있다 — 새로 만들지 않는다.`);
+              return;
+            }
+            const days = process.env.TOKEN_DAYS;
+            const body = [
+              `백업 리포 토큰(BACKUP_REPO_TOKEN)이 **${days}일 뒤 만료**됩니다 (${process.env.TOKEN_EXPIRES}).`,
+              '',
+              '만료되면 주간 DB 백업이 멈춥니다. 무료 티어에는 자동 백업이 없어 이 잡이 유일한 안전망입니다.',
+              '',
+              '갱신 방법(공용 GitHub 계정으로):',
+              '1. Settings → Developer settings → Personal access tokens → Fine-grained tokens',
+              '2. 해당 토큰을 **Regenerate** 하거나 새로 발급 — 대상 리포는 `animalmate-backups` 한 개, 권한은 Contents(Read and write)',
+              '3. 이 리포 Settings → Secrets and variables → Actions 의 `BACKUP_REPO_TOKEN` 값을 새 토큰으로 교체',
+              '4. Actions → 백업 → Run workflow 로 한 번 돌려 성공을 확인한 뒤 이 이슈를 닫기',
+            ].join('\n');
+            const title = `⏰ 백업 토큰이 곧 만료됩니다 (${days}일 남음)`;
+            const assignee = process.env.ALERT_ASSIGNEE;
+            try {
+              const { data: issue } = await github.rest.issues.create({
+                ...context.repo, title, body, labels: [label], assignees: [assignee],
+              });
+              core.notice(`이슈 #${issue.number} 생성 (담당 @${assignee}).`);
+            } catch (e) {
               core.warning(`배정 실패(${e.message}) — 배정 없이 이슈만 만든다.`);
               const { data: issue } = await github.rest.issues.create({
                 ...context.repo, title, body, labels: [label],

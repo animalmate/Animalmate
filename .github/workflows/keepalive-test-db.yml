@@ -41,10 +41,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
 
@@ -70,7 +70,7 @@ jobs:
       issues: write
     steps:
       - name: 실패 이슈 생성·배정
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           # 인수인계 때 리포 변수 ALERT_ASSIGNEE 만 바꾸면 담당자가 옮겨간다.
           ALERT_ASSIGNEE: ${{ vars.ALERT_ASSIGNEE || 'animalmate1' }}
