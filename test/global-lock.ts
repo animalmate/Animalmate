@@ -40,8 +40,12 @@ import { TEST_DATABASE_URL, TEST_DB_LABEL } from './db-url';
 // 2^53(9007199254740992) 미만이라 number 로도 오차 없이 표현된다. SQL 에서 ::bigint 로 캐스팅한다.
 const LOCK_KEY = 7264143089215074;
 
-/** 락을 못 잡고 기다릴 최대 시간. CI 통합이 ~7분이므로 그보다 넉넉히 잡는다. */
-const WAIT_TIMEOUT_MS = 15 * 60 * 1000;
+/**
+ * 락을 못 잡고 기다릴 최대 시간. **앞선 실행 하나가 끝나는 시간보다 길어야 한다.**
+ * CI 통합은 2026-11-30 실측으로 16~22분이다(이 값을 15분으로 잡았을 때는 ~7분이었다) — 연속 푸시로
+ * CI 두 개가 겹치면 뒤쪽이 15분에 포기하고 실패하게 된다. 줄을 서라고 만든 락이 줄 선 쪽을 죽이면 안 된다.
+ */
+const WAIT_TIMEOUT_MS = 45 * 60 * 1000;
 const POLL_MS = 3000;
 
 export default async function setup(): Promise<() => Promise<void>> {
