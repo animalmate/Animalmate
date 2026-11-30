@@ -49,7 +49,13 @@ const WAIT_TIMEOUT_MS = 45 * 60 * 1000;
 const POLL_MS = 3000;
 
 export default async function setup(): Promise<() => Promise<void>> {
-  const sql = postgres(TEST_DATABASE_URL, { prepare: false, max: 1, idle_timeout: 0 });
+  // ⚠ `max_lifetime: 0` 이 **반드시** 있어야 한다. postgres.js 는 기본으로 연결을 30~60분마다(무작위) 닫고
+  // 새로 여는데, 세션 어드바이저리 락은 **그 연결에** 걸려 있어 닫히는 순간 조용히 풀린다.
+  // 평소에는 실행 하나가 16~22분이라 드러나지 않았다. 2026-12-01 에 CI 여러 개가 줄을 서면서 실제로 터졌다:
+  // 30분 기다린 뒤 락을 잡고 테스트를 돌리던 실행이 도중에 연결을 갈아 끼웠고, 풀린 락을 뒤에 서 있던
+  // 실행이 곧바로 잡아 **두 실행이 같은 DB 를 동시에 썼다**(FK 위반 23503 으로 실패, 끝에는
+  // `you don't own a lock of type ExclusiveLock` 경고). 0 은 "수명 제한 없음"이다.
+  const sql = postgres(TEST_DATABASE_URL, { prepare: false, max: 1, idle_timeout: 0, max_lifetime: 0 });
 
   const started = Date.now();
   let announced = false;
@@ -83,9 +89,26 @@ export default async function setup(): Promise<() => Promise<void>> {
     await new Promise((r) => setTimeout(r, POLL_MS));
   }
 
+  // 테스트가 도는 동안 이 연결은 할 일 없이 쉰다. 풀러나 중간 장비가 쉬는 연결을 끊으면 락도 같이 풀리므로
+  // 30초마다 가벼운 쿼리로 살려 둔다. 실패해도 여기서 던지지 않는다 — 끊겼는지는 아래에서 판정한다.
+  const beat = setInterval(() => {
+    sql`SELECT 1`.catch(() => {});
+  }, 30_000);
+  beat.unref?.();
+
   return async () => {
+    clearInterval(beat);
     try {
-      await sql`SELECT pg_advisory_unlock(${LOCK_KEY}::bigint)`;
+      // 락을 **끝까지 쥐고 있었는지** 확인한다. false 면 도중에 연결이 끊겨 락이 풀렸던 것이고,
+      // 그 사이 다른 실행이 같은 DB 를 썼을 수 있다 — 그런 실행의 결과는 통과든 실패든 믿을 수 없다.
+      const [row] = await sql<{ held: boolean }[]>`SELECT pg_advisory_unlock(${LOCK_KEY}::bigint) AS held`;
+      if (!row?.held) {
+        throw new Error(
+          `테스트 DB(${TEST_DB_LABEL}) 락을 실행 도중에 잃었습니다.\n` +
+            '  락을 쥔 연결이 끊겼다가 다시 열린 것입니다. 그 사이 다른 실행이 같은 DB 를 썼을 수 있어\n' +
+            '  이번 결과는 믿을 수 없습니다 — 다시 돌리세요.'
+        );
+      }
     } finally {
       await sql.end({ timeout: 5 });
     }
