@@ -11,9 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Node 는 **운영(Vercel 프로젝트 설정)과 같은 메이저**로 맞춘다 — Vercel 이 24.x 로 돈다(2026-12-01 확인).
+      # 예전에는 여기만 22 라서, 운영이 실제로 도는 런타임에서는 테스트가 한 번도 돌지 않았다.
+      # Vercel 의 Node 버전을 바꾸면 이 파일의 두 곳(test · rls-prod)도 같이 바꾼다.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - name: 타입체크
@@ -88,7 +91,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - name: RLS 기본 거부 증명(운영)
