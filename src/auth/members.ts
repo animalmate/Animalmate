@@ -14,6 +14,7 @@ import { requireAuthorized } from '@/auth/guard';
 import { buildAuditEntry, recordAudit } from '@/auth/audit';
 import { privilegedAlertRecipients } from '@/auth/operators';
 import { defaultMailer, type Mailer } from '@/auth/mailer';
+import { describeError } from '@/http/error-text';
 
 const SYSTEM_EMAIL = 'system@animalmate.local';
 export const ASSIGNABLE_ROLES: Role[] = ['member', 'staff', 'board', 'sysadmin'];
@@ -145,7 +146,7 @@ async function notifyPrivilegedChange(
         action: 'membership.alert_failed',
         targetTable: 'users',
         targetId: info.targetUserId,
-        after: { error: e instanceof Error ? e.message : String(e) },
+        after: { error: describeError(e) },
         severity: 'high',
       })
     );

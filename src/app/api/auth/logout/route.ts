@@ -4,6 +4,7 @@ import { db } from '@/db/client';
 import { users } from '@/db/schema';
 import { verifySession, SESSION_COOKIE } from '@/auth/session';
 import { clearedSession } from '@/auth/route-helpers';
+import { loggableError } from '@/http/error-text';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,7 @@ export async function POST(): Promise<Response> {
           .where(and(eq(users.id, payload.sub), eq(users.sessionVersion, payload.sv)));
       }
     } catch (e) {
-      console.error('[api] POST /api/auth/logout revoke failed', e);
+      console.error('[api] POST /api/auth/logout revoke failed', loggableError(e));
     }
   }
   return clearedSession();

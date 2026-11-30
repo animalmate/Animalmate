@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 import { isAuthorizedCron } from '@/http/cron-auth';
 import { runPublishWorker } from '@/publishing/publish-worker';
 import { db } from '@/db/client';
+import { describeError } from '@/http/error-text';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic'; // 캐시 금지(매 호출 실행)
@@ -32,7 +33,7 @@ export async function POST(req: Request): Promise<Response> {
     // 이 라우트는 CRON_SECRET 을 아는 호출자에게만 열려 있고 응답은 pg_net 로그로만 간다 —
     // 그래서 사용자 대면 라우트와 달리 원인 메시지를 그대로 실어 보낸다(관제 디버깅 채널).
     return NextResponse.json(
-      { error: 'worker_failed', message: e instanceof Error ? e.message : String(e) },
+      { error: 'worker_failed', message: describeError(e) },
       { status: 500 }
     );
   }

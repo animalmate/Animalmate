@@ -5,6 +5,7 @@ import { CooldownError } from './otp';
 import { RateLimitError } from '@/http/rate-limit';
 import { InputTooLongError } from '@/http/input';
 import { SESSION_COOKIE, DEFAULT_TTL_SECONDS } from './session';
+import { loggableError } from '@/http/error-text';
 
 export function authErrorResponse(e: unknown): NextResponse {
   if (e instanceof CooldownError) {
@@ -21,7 +22,7 @@ export function authErrorResponse(e: unknown): NextResponse {
     return NextResponse.json({ error: 'too_long', field: e.field, max: e.max }, { status: 400 });
   }
   if (e instanceof AuthError) return NextResponse.json({ error: e.code }, { status: e.status });
-  console.error('[api] auth', e); // 원인은 서버 로그에만(응답에는 고정 문구).
+  console.error('[api] auth', loggableError(e)); // 원인은 서버 로그에만(응답에는 고정 문구).
   return NextResponse.json({ error: 'internal' }, { status: 500 });
 }
 

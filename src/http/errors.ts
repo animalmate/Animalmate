@@ -5,13 +5,14 @@
 // 다음 공격의 재료다. 원인은 서버 로그에만 남기고, 밖으로는 고정 문구만 내보낸다.
 
 import { NextResponse } from 'next/server';
+import { loggableError } from './error-text';
 
 /**
  * 예기치 못한 예외 → 서버 로그 기록 + 일반화된 500 응답.
  * @param scope 로그에서 어느 라우트인지 식별하는 짧은 이름(예: 'PATCH /api/reservations/[id]').
  */
 export function internalError(scope: string, e: unknown): NextResponse {
-  console.error(`[api] ${scope}`, e);
+  console.error(`[api] ${scope}`, loggableError(e));
   return NextResponse.json({ error: 'internal' }, { status: 500 });
 }
 

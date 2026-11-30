@@ -19,6 +19,7 @@ import { lockMembershipChanges } from './members';
 import { buildAuditEntry, recordAudit } from './audit';
 import { privilegedAlertRecipients } from './operators';
 import { defaultMailer, type Mailer } from './mailer';
+import { describeError } from '@/http/error-text';
 
 /** 이 기간 넘게 안 들어오면 멤버십이 내려간다. */
 export const INACTIVE_LIMIT_DAYS = 365;
@@ -239,7 +240,7 @@ async function alertLockoutAvoided(db: Db, summary: InactivityExpirySummary, dep
         action: 'cron.inactivity_expiry.alert_failed',
         targetTable: 'memberships',
         targetId: null,
-        after: { error: e instanceof Error ? e.message : String(e) },
+        after: { error: describeError(e) },
         severity: 'high',
       })
     );

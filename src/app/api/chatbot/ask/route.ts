@@ -12,6 +12,7 @@ import { findSensitiveIds } from '@/rag/pii';
 import { internalError } from '@/http/errors';
 import { LIMITS, InputTooLongError, checkLength } from '@/http/input';
 import { consumeRateLimit, RateLimitError, RULES } from '@/http/rate-limit';
+import { loggableError } from '@/http/error-text';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -76,7 +77,7 @@ export async function POST(req: Request): Promise<Response> {
         handedOff: result.handedOff,
       });
     } catch (e) {
-      console.error('[chatbot] chat_logs 기록 실패', e);
+      console.error('[chatbot] chat_logs 기록 실패', loggableError(e));
     }
 
     return NextResponse.json({

@@ -17,6 +17,7 @@ import { buildAuditEntry, recordAudit } from '@/auth/audit';
 import type { Mailer } from '@/auth/mailer';
 import { defaultMailer } from '@/auth/mailer';
 import { boardEmails } from '@/auth/operators';
+import { describeError } from '@/http/error-text';
 
 type DB = PostgresJsDatabase<typeof schema>;
 
@@ -113,7 +114,7 @@ export async function runPublishWorker(db: DB, deps: WorkerDeps = {}): Promise<P
     } catch (e) {
       // 토큰 확보에 실패하면 점유(publishing)한 건을 10분 임차 만료까지 방치하지 않고
       // 즉시 상태머신에 오류로 반영해 재시도 큐로 돌리거나(재시도 여유 시) failed + 알림 확정한다.
-      const reason = `네이버 토큰 확보 실패: ${e instanceof Error ? e.message : String(e)}`;
+      const reason = `네이버 토큰 확보 실패: ${describeError(e)}`;
       for (const post of due) {
         const updated = await applyPublishResult(db, post, { kind: 'error', reason });
         if (!updated) continue;
@@ -201,7 +202,7 @@ export async function runPublishWorker(db: DB, deps: WorkerDeps = {}): Promise<P
         apiEnd: new Date(apiEndMs).toISOString(),
         durationMs: apiEndMs - apiStartMs,
       });
-      result = { kind: 'error', reason: e instanceof Error ? e.message : String(e) };
+      result = { kind: 'error', reason: describeError(e) };
     }
 
     const updated = await applyPublishResult(db, post, result, rendered);
@@ -255,7 +256,7 @@ async function sendFailureAlert(db: DB, failed: { title: string; reason: string 
         action: 'cron.publish.alert_failed',
         targetTable: 'scheduled_posts',
         targetId: null,
-        after: { error: e instanceof Error ? e.message : String(e), failedCount: failed.length },
+        after: { error: describeError(e), failedCount: failed.length },
       })
     );
   }

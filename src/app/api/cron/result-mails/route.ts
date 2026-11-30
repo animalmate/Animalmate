@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server';
 import { isAuthorizedCron } from '@/http/cron-auth';
 import { runResultMailWorker } from '@/recruit/result-mails';
+import { describeError } from '@/http/error-text';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,7 @@ export async function POST(req: Request): Promise<Response> {
     // 실패해도 다음 사이클에 재시도한다(대기열은 DB 에 남아 있다).
     // 응답은 CRON_SECRET 을 아는 호출자에게만 가므로 원인을 그대로 실어 보낸다(관제 채널).
     return NextResponse.json(
-      { error: 'worker_failed', message: e instanceof Error ? e.message : String(e) },
+      { error: 'worker_failed', message: describeError(e) },
       { status: 500 }
     );
   }

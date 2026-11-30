@@ -30,6 +30,7 @@ import {
   type ResultMailStage,
   type ScheduleChange,
 } from './result-mail-rules';
+import { describeError } from '@/http/error-text';
 
 export interface QueuePreview {
   stage: ResultMailStage;
@@ -388,7 +389,7 @@ export async function runResultMailWorker(deps: { mailer?: Mailer; appUrl?: stri
         .where(eq(recruitResultMails.id, row.id));
       summary.sent += 1;
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = describeError(e);
       const done = isExhausted(attempts);
       await db
         .update(recruitResultMails)

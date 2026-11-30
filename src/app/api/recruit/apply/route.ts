@@ -9,6 +9,7 @@ import { internalError } from '@/http/errors';
 import { checkLength, InputTooLongError, LIMITS } from '@/http/input';
 import { isValidEmail } from '@/lib/email';
 import { isValidPhone } from '@/lib/phone';
+import { loggableError } from '@/http/error-text';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -57,7 +58,7 @@ async function notifyEmailChanged(previousEmail: string): Promise<void> {
     await defaultMailer().send(applicantEmailChangedMail(previousEmail));
   } catch (e) {
     if (e instanceof RateLimitError) return; // 상한에 걸린 것은 정상 동작이다
-    console.error('[recruit/apply] 이메일 변경 알림 발송 실패(접수는 계속)', e);
+    console.error('[recruit/apply] 이메일 변경 알림 발송 실패(접수는 계속)', loggableError(e));
   }
 }
 

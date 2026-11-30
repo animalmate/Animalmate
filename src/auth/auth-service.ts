@@ -10,6 +10,7 @@ import { createEmailCode, verifyEmailCode, CooldownError } from './otp';
 import { signSession } from './session';
 import { alreadyRegisteredMail, type Mailer } from './mailer';
 import { isValidEmail, normalizeEmail } from '@/lib/email';
+import { loggableError } from '@/http/error-text';
 
 type DB = Db;
 
@@ -270,6 +271,6 @@ async function touchLastSeen(db: DB, userId: string, lastSeenAt: Date | null): P
   try {
     await db.update(users).set({ lastSeenAt: new Date(now) }).where(eq(users.id, userId));
   } catch (e) {
-    console.error('[auth] last_seen_at 갱신 실패(무시하고 계속)', e);
+    console.error('[auth] last_seen_at 갱신 실패(무시하고 계속)', loggableError(e));
   }
 }

@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import { rateLimits } from '@/db/schema';
 import type { Db, Database } from '@/db/types';
+import { loggableError } from './error-text';
 
 export class RateLimitError extends Error {
   readonly status = 429;
@@ -215,7 +216,7 @@ export async function consumeRateLimit(
       .returning({ count: rateLimits.count });
     count = row?.count ?? 1;
   } catch (e) {
-    console.error('[rate-limit] 카운터 갱신 실패 — 이번 요청은 통과시킨다', e);
+    console.error('[rate-limit] 카운터 갱신 실패 — 이번 요청은 통과시킨다', loggableError(e));
     return;
   }
 
@@ -244,7 +245,7 @@ export async function resetRateLimit(db: Database, rule: LimitRule, identifier: 
       .delete(rateLimits)
       .where(and(eq(rateLimits.bucket, rule.bucket), eq(rateLimits.identifier, storedIdentifier(identifier))));
   } catch (e) {
-    console.error('[rate-limit] 카운터 초기화 실패', e);
+    console.error('[rate-limit] 카운터 초기화 실패', loggableError(e));
   }
 }
 
@@ -273,7 +274,7 @@ export async function refundRateLimit(
         )
       );
   } catch (e) {
-    console.error('[rate-limit] 카운터 되돌리기 실패', e);
+    console.error('[rate-limit] 카운터 되돌리기 실패', loggableError(e));
   }
 }
 
