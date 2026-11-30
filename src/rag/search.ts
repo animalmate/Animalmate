@@ -9,7 +9,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '@/db/types';
 import { docChunks, documents } from '@/db/schema';
 import type { Actor } from '@/auth/permissions';
-import { embedText } from './gemini';
+import { embedQuery } from './gemini';
 import { allowedVisibilities, type Visibility } from '@/auth/visibility';
 
 // 문서 검색이 쓰는 등급 필터는 일정 캘린더와 **같은 정의**를 본다(@/auth/visibility).
@@ -52,7 +52,7 @@ export async function searchChunks(db: Db, actor: Actor, question: string, k = T
   const q = question.trim();
   if (!q) return [];
 
-  const queryVec = await embedText(q, 'RETRIEVAL_QUERY');
+  const queryVec = await embedQuery(q);
   const literal = `[${queryVec.join(',')}]`; // pgvector 리터럴
   const allowed = allowedVisibilities(actor);
   if (allowed.length === 0) return [];

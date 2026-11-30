@@ -16,7 +16,7 @@ import { isPrivileged } from '@/auth/permissions';
 import { PermissionError, requireAuthorized } from '@/auth/guard';
 import { buildAuditEntry, recordAudit } from '@/auth/audit';
 import { chunkDocument } from './chunking';
-import { embedTexts } from './gemini';
+import { embedDocumentChunks } from './gemini';
 import { detectPii, type PiiFinding } from './pii';
 import { VISIBILITY_RANK } from '@/auth/visibility';
 
@@ -55,11 +55,14 @@ const ownershipOf = (d: { ownerType: string; ownerId: string }) => ({
   ownerId: d.ownerId,
 });
 
-/** 제목+본문 → 청크 → 임베딩(RETRIEVAL_DOCUMENT). 네트워크 호출이라 트랜잭션 밖에서 부른다. */
+/**
+ * 제목+본문 → 청크 → 임베딩(문서용 형식). 네트워크 호출이라 트랜잭션 밖에서 부른다.
+ * 저장하는 `content` 는 조각 본문 그대로다 — 임베딩용 접두사는 입력에만 붙는다(embed-format.ts).
+ */
 async function embedChunks(title: string, contentMd: string): Promise<{ index: number; content: string; embedding: number[] }[]> {
   const chunks = chunkDocument(title, contentMd);
   if (chunks.length === 0) return [];
-  const vectors = await embedTexts(chunks.map((c) => c.content), 'RETRIEVAL_DOCUMENT');
+  const vectors = await embedDocumentChunks(title, chunks.map((c) => c.content));
   return chunks.map((c, i) => ({ index: c.index, content: c.content, embedding: vectors[i]! }));
 }
 

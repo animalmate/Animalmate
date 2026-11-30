@@ -5,6 +5,7 @@
 // (07-DECISIONS 15: 빠뜨리면 3072차원이 돌아와 doc_chunks 삽입이 실패한다).
 
 import 'server-only';
+import { documentEmbedInput, queryEmbedInput } from './embed-format';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 export const EMBED_DIM = 768;
@@ -27,9 +28,6 @@ function generationModel(): string {
 
 const headers = () => ({ 'x-goog-api-key': apiKey(), 'Content-Type': 'application/json' });
 
-/** 임베딩 용도 — 문서 저장 시 DOCUMENT, 질문 검색 시 QUERY. 대칭이 아니라 품질에 영향을 준다. */
-export type EmbedTask = 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY';
-
 export class GeminiError extends Error {
   constructor(
     message: string,
@@ -45,8 +43,14 @@ interface EmbedResult {
   embedding?: { values?: number[] };
 }
 
-/** 여러 텍스트를 한 번에 임베딩(배치). 순서는 입력과 동일. 각 벡터는 768차원·정규화됨. */
-export async function embedTexts(texts: string[], task: EmbedTask): Promise<number[][]> {
+/**
+ * 이미 형식을 갖춘 입력들을 한 번에 임베딩(배치). 순서는 입력과 동일. 각 벡터는 768차원·정규화됨.
+ *
+ * **밖에서 직접 부르지 않는다** — 질문은 `embedQuery`, 문서 조각은 `embedDocumentChunks` 를 쓴다.
+ * 이 모델은 `taskType` 을 받지 않아(보내도 무시된다) 질문/문서 구분을 **입력 글의 접두사**로 알려야 하고,
+ * 그 접두사를 빠뜨린 호출이 하나라도 생기면 그 벡터만 조용히 짝이 어긋난다(embed-format.ts 머리 주석).
+ */
+async function embedInputs(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return [];
   const name = `models/${embeddingModel()}`;
   const res = await fetch(`${API}/${name}:batchEmbedContents`, {
@@ -56,7 +60,6 @@ export async function embedTexts(texts: string[], task: EmbedTask): Promise<numb
       requests: texts.map((text) => ({
         model: name,
         content: { parts: [{ text }] },
-        taskType: task,
         outputDimensionality: EMBED_DIM, // 필수(07-DECISIONS 15)
       })),
     }),
@@ -70,9 +73,15 @@ export async function embedTexts(texts: string[], task: EmbedTask): Promise<numb
   return vecs;
 }
 
-export async function embedText(text: string, task: EmbedTask): Promise<number[]> {
-  const [v] = await embedTexts([text], task);
+/** 질문 한 건을 검색용으로 임베딩한다. */
+export async function embedQuery(question: string): Promise<number[]> {
+  const [v] = await embedInputs([queryEmbedInput(question)]);
   return v!;
+}
+
+/** 한 문서의 조각들을 저장용으로 임베딩한다. 순서는 `contents` 와 같다. */
+export async function embedDocumentChunks(title: string, contents: string[]): Promise<number[][]> {
+  return embedInputs(contents.map((c) => documentEmbedInput(title, c)));
 }
 
 // ── 생성(챗봇) ─────────────────────────────────────────────────────────
