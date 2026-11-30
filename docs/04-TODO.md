@@ -536,10 +536,9 @@
 
 ### 기한이 있는 유지보수 (2026-12-01 전체 점검에서 남은 것 — 07-DECISIONS 173~184)
 > 목표는 "2027-09 까지 손을 거의 대지 않고 돌아가는 것"이다. 아래는 **코드로 끝낼 수 없어 사람이 해야 하는 것**만 모았다.
-- [~] **Supabase 새 API 키로 전환** — 옛 `anon`/`service_role` 키는 2027년 초 지원 중단 예고(제거일 미공지).
-      → 2026-12-01: 새 키 발급, 코드(`src/storage/supabase-headers.ts`)·로컬 `.env`·CI 시크릿 전환 완료(07-DECISIONS 185).
-      **남음**: ① Vercel `SUPABASE_SERVICE_ROLE_KEY` 값을 `sb_secret_…` 로 바꾸고 재배포 ② 며칠 지켜본 뒤 대시보드에서
-      옛 키 비활성화(Settings > API Keys — 놓친 곳이 있으면 다시 켤 수 있다).
+- [x] **Supabase 새 API 키로 전환** — 옛 `anon`/`service_role` 키는 2027년 초 지원 중단 예고(제거일 미공지).
+      → 2026-12-01 완료(07-DECISIONS 185): 새 키 발급, 코드(`src/storage/supabase-headers.ts`)·로컬 `.env`·CI 시크릿·Vercel 전환,
+      **옛 키 비활성화까지** 마쳤다. 끈 뒤 운영에서 가이드북 링크 4/4·Storage 12단계·RLS 104·E2E 10 통과.
 - [ ] **Vercel Usage 확인** — Hobby 포함량(월 함수 호출 100만·Active CPU 4시간)을 넘기면 자동으로 풀리지 않고 정지된다.
       Next 16 에서 미들웨어가 Node 함수로 옮겨져 집계가 달라졌을 수 있다. 절반을 넘으면 크론 주기부터 본다.
 - [ ] **백업 복원 리허설** — 2026-10 예정분이 기록에 없다. 절차는 `05-ASSET-REGISTRY` 「백업·복원」.

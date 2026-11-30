@@ -3003,3 +3003,7 @@
      - 죽은 secret 키의 증상은 헷갈린다: `apikey` 만 보내면 `headers must have required property 'authorization'`(400),
        `Authorization` 에도 실으면 `Invalid Compact JWS`. **헤더 문제처럼 보이지만 키가 죽은 것이다.** 살아 있는 키는 `apikey` 만으로 된다.
      - ⚠ 키를 두 벌 두지 말 것. 대시보드의 키와 `.env`·Vercel·Actions 시크릿의 값이 같은지는 지문(해시 앞자리)으로 비교하면 값을 드러내지 않고 확인할 수 있다.
+   - ✅ **옛 키를 껐다(2026-12-01).** Vercel 의 `SUPABASE_SERVICE_ROLE_KEY` 를 새 secret 키로 바꿔 재배포한 뒤, 대시보드에서
+     "Disable JWT-based API keys" 를 눌렀다. 끈 직후 확인: 운영 `/api/guidebooks` 가 서명 URL 4개를 발급하고 전부 실제 PDF 가 열린다 ·
+     Storage 12단계 · RLS 증명 104 · 로그인 상태 E2E 10. **옛 키가 꺼진 상태에서 운영이 동작하므로 운영이 새 키로 돈다는 것이 확정됐다**
+     (Vercel 환경변수는 밖에서 볼 수 없어, 이것이 유일한 확인 방법이었다). 이제 이 프로젝트에 옛 키에 기대는 곳은 없다.
