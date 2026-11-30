@@ -89,7 +89,7 @@
 | TOKEN_ENCRYPTION_KEY | refresh token 암호화 | Vercel 환경변수 + 금고 | 신중히(재암호화 필요) | |
 | CRON_SECRET | pg_cron→API 인증 | Supabase + Vercel + 금고 | 운영진 교체 시 | 양쪽 일치 |
 | BACKUP_ENCRYPTION_KEY | 백업 암호화(GPG 대칭) | GitHub Actions 시크릿 + 금고 | 신중히 | **잃으면 모든 백업이 열리지 않는다.** `.env`·Vercel 에 넣지 말 것(앱 런타임 변수 아님) |
-| BACKUP_REPO_TOKEN | 백업 리포 push | GitHub Actions 시크릿 + 금고 | **만료일 주의** | fine-grained PAT, 대상 `animalmate-backups` 한정, Contents read/write + Metadata read. 만료되면 백업이 조용히 멈추므로 갱신일을 달력에 |
+| BACKUP_REPO_TOKEN | 백업 리포 push | GitHub Actions 시크릿 + 금고 | 지금 토큰은 **만료 없음**(2026-12-01 확인) | fine-grained PAT, 대상 `animalmate-backups` 한정, Contents read/write + Metadata read. 백업 잡이 **매번 만료일을 읽어 로그에 찍고**, 만료일이 있는 토큰으로 바꾸면 30일 전부터 이슈를 만든다(결정 184). 새로 발급할 때 만료를 걸었다면 그 이슈를 무시하지 말 것 |
 | DIRECT_URL (Actions) | pg_dump 접속 + RLS 증명 | GitHub Actions 시크릿 + 금고 | DB 비밀번호 변경 시 | 세션 풀러(5432). 트랜잭션 풀러(6543)로는 pg_dump 불가 |
 | TEST_DATABASE_URL | 통합 테스트 대상 DB | `.env` + GitHub Actions 시크릿 + 금고 | 테스트 프로젝트 비밀번호 변경 시 | **운영이 아닌** `animalmate-test` 프로젝트. 운영 값을 넣으면 테스트가 하드 실패한다 |
 
