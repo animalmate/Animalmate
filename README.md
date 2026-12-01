@@ -12,7 +12,6 @@ https://animalmate.vercel.app
 
 ## 관리자 방명록
 
-이 서비스를 맡았던 관리자를 차례로 적습니다.
 
 | # | 이름 | GitHub |
 |---|---|---|
