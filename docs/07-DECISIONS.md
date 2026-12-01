@@ -2787,7 +2787,7 @@
    - 확인법: `select count(*), min(start_time) from cron.job_run_details` — 가장 오래된 기록이 30일을 크게 넘으면
      잡이 안 도는 것이다.
    - ⚠ 이 잡은 **백업에 들어 있지 않다**(백업 범위는 `public`+`drizzle`). 프로젝트를 새로 만들거나 복원하면
-     README 「스케줄러」의 SQL 로 다시 등록한다.
+     `docs/12-OPERATIONS.md` 「스케줄러」의 SQL 로 다시 등록한다.
 
 175. **생성 모델을 `gemini-3.1-flash-lite` 에서 `gemini-3.5-flash-lite` 로 옮긴다 — 결정 14 가 고른 모델에 종료일이 붙었다.** (2026-11-30, 사용자 승인)
    - 계기: 3.1-flash-lite 의 종료일이 공지됐다 — **빠르면 2027-05-07**(Gemini deprecations 표의 "가장 이른 종료 가능일",
