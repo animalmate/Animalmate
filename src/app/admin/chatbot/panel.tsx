@@ -22,6 +22,13 @@ interface Gaps {
   items: GapItem[];
 }
 
+/** 지금 임베딩 모델과 다른 모델로 만든 조각 — 0 이 아니면 그 문서들은 검색에서 빠져 있다. */
+interface IndexHealth {
+  currentModel: string;
+  staleChunks: number;
+  staleDocuments: number;
+}
+
 export function ChatbotAdminPanel() {
   const [u, setU] = useState<Usage | null>(null);
   const [gaps, setGaps] = useState<Gaps | null>(null);
@@ -32,15 +39,17 @@ export function ChatbotAdminPanel() {
   const [toast, setToast] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [index, setIndex] = useState<IndexHealth | null>(null);
 
   async function load() {
     setLoading(true);
     setError('');
     try {
-      const r = await apiGet<{ usage: Usage; gaps: Gaps; volunteerFallback: string }>('/api/admin/chatbot');
+      const r = await apiGet<{ usage: Usage; gaps: Gaps; volunteerFallback: string; index?: IndexHealth }>('/api/admin/chatbot');
       if (r.ok) {
         setU(r.data.usage);
         setGaps(r.data.gaps);
+        setIndex(r.data.index ?? null);
         setFallback(r.data.volunteerFallback ?? '');
         setDaily(String(r.data.usage.dailyPerUser));
         setQuarter(String(r.data.usage.globalQuarter));
@@ -92,6 +101,20 @@ export function ChatbotAdminPanel() {
       </div>
 
       <ErrorText>{error}</ErrorText>
+
+      {/* 임베딩 모델이 바뀐 뒤 다시 만들지 않은 문서는 검색에서 빠진다 — 챗봇이 그 문서 내용을 모른다고 답한다. */}
+      {index && index.staleChunks > 0 ? (
+        <Card className="space-y-1.5 border-amber-300 bg-amber-50">
+          <p className="text-[14px] font-bold text-amber-700">
+            문서 {index.staleDocuments}개가 챗봇 검색에서 빠져 있어요
+          </p>
+          <p className="text-[13px] leading-relaxed text-ink-700">
+            지금 임베딩 모델(<code>{index.currentModel}</code>)과 다른 모델로 만든 조각이 {index.staleChunks}개 있어요.
+            모델이 다르면 검색이 엉뚱한 조각을 집기 때문에 빼 두었어요. 문서를 다시 저장하거나, 개발 담당자가
+            재색인 스크립트(<code>scripts/reindex-docs.ts</code>)를 한 번 돌리면 돌아와요.
+          </p>
+        </Card>
+      ) : null}
 
       {loading && !u ? (
         <CardSkeleton rows={3} label="챗봇 운영 현황 불러오는 중" />

@@ -27,6 +27,14 @@ function embeddingModel(): string {
   if (!m) throw new GeminiError('GEMINI_EMBEDDING_MODEL 이 설정되지 않았습니다.', 0);
   return m;
 }
+
+/**
+ * 지금 쓰는 임베딩 모델 ID. 조각을 저장할 때 함께 적고(`doc_chunks.embedding_model`), 검색은 이 값과 같은
+ * 조각만 본다 — 모델이 바뀐 뒤 옛 벡터와 새 질문 벡터를 맞대면 오류 없이 엉뚱한 조각이 나온다.
+ */
+export function currentEmbeddingModel(): string {
+  return embeddingModel();
+}
 function generationModel(): string {
   const m = process.env.GEMINI_MODEL?.trim();
   if (!m) throw new GeminiError('GEMINI_MODEL 이 설정되지 않았습니다.', 0);

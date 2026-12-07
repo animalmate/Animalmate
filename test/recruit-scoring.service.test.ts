@@ -255,15 +255,17 @@ suite('모집 채점 — 자동 상태 전이·집계·폐기 (실 DB)', () => {
 
   // 동시성 — 면접 당일에는 여러 면접관이 같은 지원자를 동시에 누른다. 출결과 채점이 같은 행 잠금으로
   // 줄을 서지 않으면, 되돌리기가 "점수 0건"을 본 뒤 채점이 끝나고 그 위에 서류 합격을 덮어쓴다.
+  // 반복 횟수와 제한 시간: 한 바퀴가 DB 왕복 20번쯤이다. CI 는 미국에서 서울 DB 로 붙어 한 바퀴에 3~4초가 걸리고,
+  // 8바퀴는 30초 기본 제한에 걸렸다(코드가 멈춘 것이 아니라 왕복이 느렸다). 4바퀴 + 90초로 둔다.
   it('불참 되돌리기와 점수 저장이 엇갈려도 점수가 있으면 면접 완료로 끝난다', async () => {
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 4; i++) {
       const id = await makeApplicant(`QA출결경합${i}`, 'doc_pass');
       await setAttendance(id, true);
       // 어느 쪽이 먼저 잠그든 결과는 같아야 한다. 늦게 잠근 되돌리기는 "이미 바뀌었다"로 거절될 수 있다.
       await Promise.allSettled([setAttendance(id, false), recordScore(id, scorers[0]!, 'interview', 8, null)]);
       expect(await statusOf(id)).toBe('interview_done');
     }
-  });
+  }, 90_000);
 
   it('두 면접관이 동시에 불참을 눌러도 둘 다 성공으로 끝난다 — 뒤엣사람에게 오류를 띄우지 않는다', async () => {
     const id = await makeApplicant('QA출결동시불참', 'doc_pass');

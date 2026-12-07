@@ -133,6 +133,10 @@ if (PROBE && emb.length > 0) {
 console.log(`
 다음 할 일:
   1. 위에서 고른 ID 를 .env 와 Vercel 의 GEMINI_MODEL / GEMINI_EMBEDDING_MODEL 에 넣는다.
-  2. 임베딩 차원이 768 이 아니면 doc_chunks.embedding 재생성 마이그레이션이 필요하다(03-DATA-MODEL).
+  2. 임베딩 모델을 바꿨다면 **차원이 같아도** 문서를 전부 다시 임베딩한다 — 모델이 다르면 벡터를 섞어 찾을 수 없다.
+     npx tsx --conditions=react-server scripts/reindex-docs.ts --actor <회장단 계정> --apply
+     (그 전까지 옛 모델의 조각은 검색에서 빠지고 /admin/chatbot 에 경고가 뜬다. 결정 187)
+     차원까지 768 이 아니면 doc_chunks.embedding 재생성 마이그레이션도 필요하다(03-DATA-MODEL).
+  2-1. 생성 모델(GEMINI_MODEL)을 바꿨다면 npm run eval 로 답 품질을 확인한다.
   3. 코드에 기본값을 하드코딩하지 않는다 — env 미설정 시 즉시 에러가 원칙(07-DECISIONS).
 `);

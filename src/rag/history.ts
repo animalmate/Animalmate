@@ -4,9 +4,9 @@
 // 했다(2026-07-29 QA). 그런데 `chat_logs` 에는 계정별 질문·답변·출처가 이미 전부 남아 있다 —
 // 새로 저장할 것은 없고, 읽어서 되살리기만 하면 된다.
 //
-// ⚠ **이 기록을 모델에게 보내지 않는다.** 이전 대화를 프롬프트에 실으면 매 턴 입력 토큰이 늘어
-// 오히려 API 비용이 커진다. 여기서 만드는 것은 **화면 복원용**이다(같은 질문 재입력이 줄어드는
-// 절감 효과는 그대로 남는다).
+// `listChatHistory` 는 **화면 복원용**이라 모델에게 보내지 않는다(50건을 실으면 입력 토큰이 크게 는다).
+// 모델에게는 `recentTurns` 가 고른 **직전 몇 개만** 보낸다 — "거기 몇 시에 모여?" 처럼 앞 질문을
+// 가리키는 질문을 알아듣는 데 필요한 만큼만(chatbot.ts).
 
 import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import type { Db } from '@/db/types';
@@ -62,6 +62,55 @@ export async function listChatHistory(db: Db, actor: Actor, limit = HISTORY_LIMI
       sources: r.handedOff ? [] : (r.sources ?? []),
       handedOff: r.handedOff,
       createdAt: r.createdAt.toISOString(),
+    }))
+    .reverse();
+}
+
+/** 모델에게 보내는 앞선 대화 한 쌍. */
+export interface ChatTurn {
+  question: string;
+  answer: string;
+}
+
+/** 이어지는 질문으로 볼 만큼 가까운 대화만 — 어제 물은 것을 오늘 질문의 앞 대화로 붙이면 엉뚱하게 잇는다. */
+export const RECENT_TURN_WINDOW_MIN = 30;
+/** 모델에게 보내는 앞선 대화 수. 더 늘리면 토큰만 늘고, 오래된 대화가 지금 질문의 해석을 흐린다. */
+export const RECENT_TURN_LIMIT = 3;
+/** 앞선 답변은 이만큼만 싣는다 — 가리키는 대상을 찾는 데는 앞부분이면 충분하다. */
+const TURN_ANSWER_MAX = 400;
+
+/**
+ * 모델에게 보낼 **직전 대화**(오래된 순). 초기화 경계 이후, 최근 30분 안의 것 중 최대 3개.
+ * 서버가 chat_logs 에서 읽는다 — 화면이 보낸 대화를 믿지 않는다(남의 답을 지어 넣어 모델을 흔들 수 있다).
+ */
+export async function recentTurns(
+  db: Db,
+  actor: Actor,
+  opts: { limit?: number; withinMinutes?: number } = {}
+): Promise<ChatTurn[]> {
+  const limit = opts.limit ?? RECENT_TURN_LIMIT;
+  const minutes = opts.withinMinutes ?? RECENT_TURN_WINDOW_MIN;
+  const [u] = await db
+    .select({ clearedAt: users.chatClearedAt })
+    .from(users)
+    .where(eq(users.id, actor.userId))
+    .limit(1);
+
+  // 창(30분)도 DB 시계로 잰다 — chat_logs.created_at 이 DB 의 now() 다(clearChatHistory 주석과 같은 이유).
+  const conds = [eq(chatLogs.userId, actor.userId), gt(chatLogs.createdAt, sql`now() - make_interval(mins => ${minutes})`)];
+  if (u?.clearedAt) conds.push(gt(chatLogs.createdAt, u.clearedAt));
+
+  const rows = await db
+    .select({ question: chatLogs.question, answer: chatLogs.answer })
+    .from(chatLogs)
+    .where(and(...conds))
+    .orderBy(desc(chatLogs.createdAt))
+    .limit(limit);
+
+  return rows
+    .map((r) => ({
+      question: r.question,
+      answer: r.answer.length > TURN_ANSWER_MAX ? `${r.answer.slice(0, TURN_ANSWER_MAX)}…` : r.answer,
     }))
     .reverse();
 }

@@ -479,7 +479,14 @@ export async function executeTool(
     const asked = typeof args.team === 'string' ? args.team.trim() : '';
     const team = asked || (await actorTeamNames(db, actor))[0] || '';
     if (!team) {
-      return { found: false, reason: '어느 팀인지 알 수 없다. 질문자에게 팀을 물어보라.', teamsWithGuidebook: await teamsWithGuidebook(db) };
+      // 곧장 "물어보라"고 하면 모델은 [참고 자료]에 팀별 내용이 다 있어도 되묻는다("봉사 얼마나 자주 가요?" →
+      // "어느 팀인가요?"). 팀마다 다른 답은 팀별로 나눠 주는 편이 낫다 — 되묻기는 자료로 답할 수 없을 때만.
+      return {
+        found: false,
+        reason:
+          '어느 팀인지 알 수 없다. [참고 자료]에 팀별 내용이 있으면 되묻지 말고 팀별로 나눠 답하라. 자료로 답할 수 없을 때만 질문자에게 팀을 물어보라.',
+        teamsWithGuidebook: await teamsWithGuidebook(db),
+      };
     }
     const out = await getTeamGuidebook(db, team);
     if (out.found) return { ...out };

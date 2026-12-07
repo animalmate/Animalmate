@@ -16,7 +16,7 @@ import { isPrivileged } from '@/auth/permissions';
 import { PermissionError, requireAuthorized } from '@/auth/guard';
 import { buildAuditEntry, recordAudit } from '@/auth/audit';
 import { chunkDocument } from './chunking';
-import { embedDocumentChunks } from './gemini';
+import { currentEmbeddingModel, embedDocumentChunks } from './gemini';
 import { detectPii, type PiiFinding } from './pii';
 import { VISIBILITY_RANK } from '@/auth/visibility';
 
@@ -69,8 +69,10 @@ async function embedChunks(title: string, contentMd: string): Promise<{ index: n
 async function writeChunks(tx: Db, documentId: string, rows: { index: number; content: string; embedding: number[] }[]): Promise<void> {
   await tx.delete(docChunks).where(eq(docChunks.documentId, documentId)); // 통째 교체(부분 갱신 안 함)
   if (rows.length === 0) return;
+  // 어느 모델로 만든 벡터인지 함께 적는다 — 검색은 지금 모델의 조각만 본다(search.ts).
+  const embeddingModel = currentEmbeddingModel();
   await tx.insert(docChunks).values(
-    rows.map((r) => ({ documentId, chunkIndex: r.index, content: r.content, embedding: r.embedding }))
+    rows.map((r) => ({ documentId, chunkIndex: r.index, content: r.content, embedding: r.embedding, embeddingModel }))
   );
 }
 

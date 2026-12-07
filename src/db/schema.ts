@@ -352,6 +352,9 @@ export const docChunks = pgTable(
     chunkIndex: integer('chunk_index').notNull(),
     content: text('content').notNull(),
     embedding: vector('embedding', { dimensions: EMBEDDING_DIM }),
+    // 이 조각을 임베딩한 모델 ID. 검색은 지금 모델(GEMINI_EMBEDDING_MODEL)로 만든 조각만 본다 —
+    // 모델이 다르면 차원이 같아도 벡터 공간이 달라, 섞어 찾으면 오류 없이 엉뚱한 조각을 집는다.
+    embeddingModel: text('embedding_model'),
   },
   (t) => [
     unique('doc_chunks_doc_idx_uq').on(t.documentId, t.chunkIndex),

@@ -123,7 +123,9 @@
   - `kind` 는 **관리 목록을 가르는 용도**다. `manual` = 회장단이 손으로 쓴 안내 문서(`/documents`),
     `guidebook` = 팀 가이드북 PDF 에서 뽑은 봉사 운영 정보(`/guidebooks` 에서 관리).
     **챗봇 검색은 둘을 구분하지 않는다** — 같은 `doc_chunks` 를 본다.
-- `doc_chunks` (id, document_id, chunk_index, content, embedding vector)
+- `doc_chunks` (id, document_id, chunk_index, content, embedding vector, embedding_model)
+  - `embedding_model` = 그 조각을 임베딩한 모델 ID. 챗봇 검색은 지금 `GEMINI_EMBEDDING_MODEL` 과 같은 조각만 본다
+    (모델이 다르면 차원이 같아도 벡터 공간이 다르다 — 결정 187). 다른 모델의 조각은 `/admin/chatbot` 이 경고한다.
   - 문서 저장 시 청크 전체 재생성(delete → insert). visibility는 조인으로 상속.
   - ⚠ **pgvector 확장은 `extensions` 스키마에 있다**(0021, 2026-07-29 이전). `public` 이 아니다.
     앱은 `postgres` 롤로 붙고 search_path 가 `"$user", public, extensions` 라 `::vector`·`<=>`·

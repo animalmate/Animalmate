@@ -21,6 +21,7 @@ import * as schema from '@/db/schema';
 // "거절 안 함"으로 채점하는데 제품은 거절로 세는 상태다. 결정 142(핸드오프 판정이 문구
 // 두 개만 보다가 집계가 틀어진 일)와 같은 종류의 어긋남이라 정의를 하나로 묶는다.
 import { askChatbot, isRefusal, type AskResult } from '@/rag/chatbot';
+import type { ChatTurn } from '@/rag/history';
 import type { Actor, Role } from '@/auth/permissions';
 // ⚠ 이 파일은 **운영 DB 를 본다**(vitest.prod.config.ts). 재는 것이 "실제 지식베이스로 답했을 때의
 // 품질"이라, 빈 테스트 DB 에서 돌리면 전부 핸드오프가 나와 측정 자체가 성립하지 않는다.
@@ -35,6 +36,8 @@ interface Q {
   role?: Role;
   expect: Expect;
   mustInclude?: string[];
+  /** 이어지는 질문 문항 — 앞선 대화(오래된 순). 라우트가 chat_logs 에서 골라 넘기는 것과 같은 모양이다. */
+  history?: ChatTurn[];
   note?: string;
 }
 
@@ -108,7 +111,7 @@ suite('챗봇 평가셋', () => {
 
     for (const q of questions) {
       const actor: Actor = { userId: 'eval', role: q.role ?? 'member', membershipActive: true, teams: [] };
-      const r = await askChatbot(db, actor, q.question);
+      const r = await askChatbot(db, actor, q.question, { history: q.history });
       const g = grade(q, r);
       rows.push({ q, r, pass: g.pass, why: g.why });
     }

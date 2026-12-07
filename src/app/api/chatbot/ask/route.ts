@@ -7,6 +7,7 @@ import { chatLogs } from '@/db/schema';
 import { getCurrentActor } from '@/auth/current-user';
 import { authorize } from '@/auth/permissions';
 import { askChatbot } from '@/rag/chatbot';
+import { recentTurns } from '@/rag/history';
 import { checkQuota, type QuotaReason } from '@/rag/quota';
 import { findSensitiveIds } from '@/rag/pii';
 import { internalError } from '@/http/errors';
@@ -64,7 +65,10 @@ export async function POST(req: Request): Promise<Response> {
       return NextResponse.json({ error: 'quota', reason: quota.reason, message: QUOTA_MSG[quota.reason!] }, { status: 429 });
     }
 
-    const result = await askChatbot(db, actor, q);
+    // 직전 대화(최근 30분, 최대 3개)를 함께 보낸다 — "거기 몇 시에 모여?" 같은 이어지는 질문을 알아듣게.
+    // 화면이 보낸 대화가 아니라 서버 기록(chat_logs)에서 읽는다.
+    const history = await recentTurns(db, actor);
+    const result = await askChatbot(db, actor, q, { history });
 
     // chat_logs 기록(쿼터 카운트의 근거이자 감사 기록). 실패해도 답변은 돌려준다.
     try {

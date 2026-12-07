@@ -5,11 +5,11 @@
 // 새어 나간다. 여기서는 역할이 볼 수 있는 visibility 값만 WHERE inArray 로 제한해, 애초에
 // 그 행들이 결과에 들어오지 않게 한다.
 
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '@/db/types';
 import { docChunks, documents } from '@/db/schema';
 import type { Actor } from '@/auth/permissions';
-import { embedQuery } from './gemini';
+import { currentEmbeddingModel, embedQuery } from './gemini';
 import { allowedVisibilities, type Visibility } from '@/auth/visibility';
 
 // 문서 검색이 쓰는 등급 필터는 일정 캘린더와 **같은 정의**를 본다(@/auth/visibility).
@@ -17,6 +17,8 @@ import { allowedVisibilities, type Visibility } from '@/auth/visibility';
 export { allowedVisibilities };
 
 export interface SearchHit {
+  /** 조각 id — 여러 번 검색한 결과를 합칠 때 같은 조각을 한 번만 세는 데 쓴다. */
+  chunkId: string;
   documentId: string;
   title: string;
   visibility: Visibility;
@@ -59,29 +61,79 @@ export async function searchChunks(db: Db, actor: Actor, question: string, k = T
 
   // <=> = 코사인 거리(0=동일). 정규화 벡터라 similarity = 1 - distance.
   const distance = sql<number>`${docChunks.embedding} <=> ${literal}::vector`;
-  const rows = await db
-    .select({
-      documentId: documents.id,
-      title: documents.title,
-      visibility: documents.visibility,
-      content: docChunks.content,
-      distance,
-    })
-    .from(docChunks)
-    .innerJoin(documents, eq(documents.id, docChunks.documentId))
-    .where(inArray(documents.visibility, allowed)) // ← 보안 필터(쿼리 레벨 강제)
-    .orderBy(distance)
-    .limit(k);
+  const rows = await db.transaction(async (tx) => {
+    // **근사 인덱스(HNSW)가 공개 범위 필터 때문에 결과를 덜 주지 않게 한다.** HNSW 는 가까운 후보를
+    // 일정 수(ef_search, 기본 40)만 먼저 뽑고 그 **뒤에** WHERE 로 거른다. 부원 검색에서 운영진·회장단
+    // 조각이 후보를 차지하면 8개보다 적게, 혹은 답이 든 부원 조각을 빼고 돌려준다. iterative_scan 은
+    // 걸러져 모자라면 인덱스를 더 훑는다(pgvector 0.8+). 조각이 적어 DB 가 인덱스 대신 전부 훑을 때는
+    // 아무 영향이 없다. relaxed_order 라 순서가 살짝 어긋날 수 있어 아래에서 거리로 다시 줄 세운다.
+    await tx.execute(sql`SET LOCAL hnsw.iterative_scan = relaxed_order`);
+    return tx
+      .select({
+        chunkId: docChunks.id,
+        documentId: documents.id,
+        title: documents.title,
+        visibility: documents.visibility,
+        content: docChunks.content,
+        distance,
+      })
+      .from(docChunks)
+      .innerJoin(documents, eq(documents.id, docChunks.documentId))
+      .where(
+        and(
+          inArray(documents.visibility, allowed), // ← 보안 필터(쿼리 레벨 강제)
+          // 지금 모델로 만든 조각만 — 다른 모델의 벡터와 맞대면 오류 없이 엉뚱한 조각이 나온다.
+          eq(docChunks.embeddingModel, currentEmbeddingModel())
+        )
+      )
+      .orderBy(distance)
+      .limit(k);
+  });
 
   return rows
     .map((r) => ({
+      chunkId: r.chunkId,
       documentId: r.documentId,
       title: r.title,
       visibility: r.visibility,
       content: r.content,
       similarity: 1 - Number(r.distance),
     }))
+    .sort((a, b) => b.similarity - a.similarity)
     .filter((h) => h.similarity >= MIN_SIMILARITY);
+}
+
+/**
+ * 여러 검색 결과를 합친다 — 같은 조각은 더 가까웠던 쪽 하나만 남기고, 가까운 순으로 k 개.
+ * 이어지는 질문은 "지금 질문"과 "앞 질문 + 지금 질문" 두 번 검색해 합친다(chatbot.ts).
+ */
+export function mergeHits(lists: SearchHit[][], k = TOP_K): SearchHit[] {
+  const best = new Map<string, SearchHit>();
+  for (const list of lists) {
+    for (const h of list) {
+      const prev = best.get(h.chunkId);
+      if (!prev || h.similarity > prev.similarity) best.set(h.chunkId, h);
+    }
+  }
+  return [...best.values()].sort((a, b) => b.similarity - a.similarity).slice(0, k);
+}
+
+/**
+ * 지금 임베딩 모델과 **다른 모델로 만든 조각** 수. 0 이 아니면 그 조각들은 검색에서 빠져 있다 —
+ * 재색인(`scripts/reindex-docs.ts`)이 필요하다. 회장단 챗봇 화면이 경고로 띄운다.
+ */
+export async function staleEmbeddingStats(
+  db: Db
+): Promise<{ currentModel: string; staleChunks: number; staleDocuments: number }> {
+  const currentModel = currentEmbeddingModel();
+  const [row] = await db
+    .select({
+      staleChunks: sql<number>`count(*)::int`,
+      staleDocuments: sql<number>`count(distinct ${docChunks.documentId})::int`,
+    })
+    .from(docChunks)
+    .where(sql`${docChunks.embeddingModel} is distinct from ${currentModel}`);
+  return { currentModel, staleChunks: row?.staleChunks ?? 0, staleDocuments: row?.staleDocuments ?? 0 };
 }
 
 /**
