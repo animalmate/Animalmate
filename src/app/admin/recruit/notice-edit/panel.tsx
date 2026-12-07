@@ -728,12 +728,13 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
         </div>
       )}
 
-      {/* 섹션 탭 바 — 길게 세로로 쌓이던 설정을 작업 단위 4개 탭으로 분리.
-          옅은 트랙 위에 고른 탭만 흰 바탕으로 띄운다(번개 게시판의 범위 탭과 같은 모양). */}
+      {/* 섹션 탭 — 설정을 작업 단위 4개로 나눈다. 누구나 아는 '밑줄 탭' 모양으로 둔다:
+          줄 전체에 밑선을 깔아 위 기수 바와 아래 내용을 가르고, 고른 탭만 파란 밑줄·진한 글씨로 표시한다.
+          고르지 않은 탭도 손을 올리면 바탕이 바뀌어 누를 수 있는 것임이 드러난다. */}
       <div
         role="tablist"
         aria-label="공고 설정 섹션"
-        className="flex flex-wrap gap-1 rounded-2xl bg-cream-100 p-1.5"
+        className="mt-2 flex gap-x-1 overflow-x-auto border-b-[1.5px] border-ink-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {TABS.map((t, idx) => {
           const active = activeTab === t.key;
@@ -763,18 +764,18 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
                   tabRefs.current[nextIdx]?.focus();
                 }
               }}
-              className={`inline-flex min-h-tap flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 text-[13px] transition-all sm:text-sm ${
+              className={`-mb-[1.5px] inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-t-xl border-b-[3px] px-4 text-sm transition-colors sm:px-5 ${
                 active
-                  ? 'bg-white font-bold text-ink-900 shadow-card'
-                  : 'font-semibold text-ink-500 hover:bg-white/60 hover:text-ink-900'
+                  ? 'border-blue-600 font-bold text-blue-700'
+                  : 'border-transparent font-semibold text-ink-500 hover:border-ink-300 hover:bg-white/70 hover:text-ink-900'
               }`}
             >
-              <Icon name={t.icon} size={15} className={active ? 'text-blue-500' : ''} />
+              <Icon name={t.icon} size={16} className={active ? 'text-blue-600' : ''} />
               <span>{t.label}</span>
               {t.key === 'notice' && noticeImages.length > 0 ? (
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-ink-700 ${
-                    active ? 'bg-cream-100' : 'bg-white'
+                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                    active ? 'bg-blue-100 text-blue-700' : 'bg-cream-100 text-ink-700'
                   }`}
                 >
                   {noticeImages.length}

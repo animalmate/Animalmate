@@ -18,9 +18,11 @@ import {
   CardField,
   DangerButton,
   EmptyState,
+  Field,
   Input,
   RowCard,
   SecondaryButton,
+  Select,
   StatusMessage,
   TableCards,
   TableSkeleton,
@@ -72,6 +74,9 @@ export function RecruitTallyPanel({ role }: { role: Role }) {
   const [fetching, setFetching] = useState(true);
   const [message, setMessage] = useState('');
   const [confirmDecision, setConfirmDecision] = useState<'doc_pass' | 'doc_fail' | null>(null);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferTeam, setTransferTeam] = useState('');
+  const [transferError, setTransferError] = useState('');
 
   const fetchCohorts = useCallback(async () => {
     try {
@@ -217,8 +222,9 @@ export function RecruitTallyPanel({ role }: { role: Role }) {
     }
   };
 
-  const handleBulkReassignTeam = async (newTeam: string) => {
-    if (selectedIds.size === 0) return;
+  /** 이관에 성공하면 true — 팝업은 성공했을 때만 닫는다. */
+  const handleBulkReassignTeam = async (newTeam: string): Promise<boolean> => {
+    if (selectedIds.size === 0) return false;
     setLoading(true);
     setMessage('');
     try {
@@ -237,10 +243,14 @@ export function RecruitTallyPanel({ role }: { role: Role }) {
         setMessage(`✅ 선택한 지원자 ${selectedIds.size}명의 팀이 [${newTeam}](으)로 변경되었습니다.`);
         setSelectedIds(new Set());
         await fetchApplicantsAndScores();
-      } else {
-        const data = await res.json().catch(() => ({}));
-        setMessage(`❌ 팀 이관 실패: ${data.message || data.error || res.status}`);
+        return true;
       }
+      const data = await res.json().catch(() => ({}));
+      setTransferError(`❌ 팀 이관 실패: ${data.message || data.error || res.status}`);
+      return false;
+    } catch {
+      setTransferError('❌ 팀 이관 요청을 보내지 못했습니다. 연결을 확인해 주세요.');
+      return false;
     } finally {
       setLoading(false);
     }
@@ -386,19 +396,19 @@ export function RecruitTallyPanel({ role }: { role: Role }) {
                 선택 해제
               </SecondaryButton>
             )}
-            <ToolbarSelect
-              label="팀 이관"
+            {/* 위쪽 '팀' 필터와 같은 선택칸으로 두면 필터로 읽힌다 — 실행하는 일이라 버튼으로 열고 팝업에서 확정한다. */}
+            <SecondaryButton
+              type="button"
               disabled={loading || selectedIds.size === 0}
-              value=""
-              onChange={(e) => {
-                if (e.target.value) {
-                  handleBulkReassignTeam(e.target.value);
-                }
+              onClick={() => {
+                setTransferTeam('');
+                setTransferError('');
+                setTransferOpen(true);
               }}
             >
-              <option value="">선택…</option>
-              <TeamOptions teams={teams} loading={teamsLoading} />
-            </ToolbarSelect>
+              <Icon name="users" size={15} />
+              팀 이관…
+            </SecondaryButton>
 
             <SecondaryButton
               type="button"
@@ -540,6 +550,51 @@ export function RecruitTallyPanel({ role }: { role: Role }) {
           </div>
         )}
       </Card>
+
+      {transferOpen ? (
+        <Modal
+          title="선택한 지원자를 다른 팀으로 옮길까요?"
+          onClose={() => {
+            if (!loading) setTransferOpen(false);
+          }}
+          footer={
+            <div className="flex justify-end gap-2">
+              <SecondaryButton type="button" disabled={loading} onClick={() => setTransferOpen(false)}>
+                취소
+              </SecondaryButton>
+              <Button
+                type="button"
+                disabled={loading || !transferTeam}
+                onClick={async () => {
+                  if (await handleBulkReassignTeam(transferTeam)) setTransferOpen(false);
+                }}
+              >
+                {loading ? '옮기는 중…' : transferTeam ? `${selectedIds.size}명을 ${transferTeam}(으)로 이관` : '팀을 골라 주세요'}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-3.5 text-sm leading-relaxed text-ink-700">
+            <p>
+              선택한 <strong className="font-bold tabular-nums text-ink-900">{selectedIds.size}명</strong>의 배정 팀만 바뀌어요.
+              점수와 진행 상태는 그대로예요.
+            </p>
+            <Field label="옮길 팀">
+              <Select value={transferTeam} onChange={(e) => setTransferTeam(e.target.value)} data-autofocus>
+                <option value="">선택</option>
+                <TeamOptions teams={teams} loading={teamsLoading} />
+              </Select>
+            </Field>
+            {selectedTeam !== 'ALL' && transferTeam && transferTeam !== selectedTeam ? (
+              <StatusMessage
+                tone="info"
+                text={`지금 팀 필터가 '${selectedTeam}'이라, 옮긴 사람은 이 목록에서 빠져요. 위 '팀'을 '전체'로 바꾸면 다시 보여요.`}
+              />
+            ) : null}
+            <StatusMessage text={transferError} />
+          </div>
+        </Modal>
+      ) : null}
 
       {confirmDecision ? (
         <Modal

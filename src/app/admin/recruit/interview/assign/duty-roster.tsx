@@ -25,8 +25,8 @@ export function DutyRoster({
   canManage,
   onLoaded,
 }: {
-  /** 배정 화면의 몇 번째 단계인가. 카드 셋이 같은 머리글 모양을 쓰도록 번호만 받는다. */
-  step: number;
+  /** 머리글의 번호 동그라미. 탭 안에 들어가면 주지 않는다. */
+  step?: number;
   cohortId: string;
   startTimes: number[];
   durationAt: Record<number, number>;

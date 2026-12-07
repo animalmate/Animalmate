@@ -136,8 +136,8 @@ export function PasteImportModal({
             <div className="w-44">
               <Select value={panel} onChange={(e) => setPanel(e.target.value)} uiSize="sm">
                 {panelNames.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
+                  <option key={p || '(none)'} value={p}>
+                    {p || '조 미지정'}
                   </option>
                 ))}
               </Select>

@@ -10,16 +10,35 @@ function createDb() {
   if (!connectionString) {
     throw new Error('DATABASE_URL 이 설정되지 않았습니다(서버 환경변수). .env 를 확인하세요.');
   }
-  // 서버리스(Vercel)에서 커넥션 폭주를 막기 위해 풀 크기를 제한한다.
-  const client = postgres(connectionString, { prepare: false, max: 5 });
+  // max_pipeline 은 런타임이 읽는 옵션인데 이 라이브러리의 타입 선언에는 빠져 있다. 객체 리터럴을 곧바로
+  // 넘기면 초과 속성 검사에 걸리므로 변수로 만들어 넘긴다.
+  const options = {
+    prepare: false,
+    // 서버리스(Vercel)에서 커넥션 폭주를 막기 위해 풀 크기를 제한한다.
+    max: 5,
+    // 연결 하나에 쿼리를 하나씩만 보낸다(파이프라이닝 끔). DATABASE_URL 은 트랜잭션 풀러(6543)인데,
+    // 한 연결에 응답을 기다리는 쿼리를 둘 이상 겹쳐 보내면 풀러가 두 번째 응답 뒤로 그 연결을 영영
+    // 멈춘다. 동시 쿼리가 max 를 넘는 순간(화면 하나가 API 를 여럿 부르면 바로 넘는다) 페이지가
+    // 끝없이 로딩됐다. 1 이 아니라 0 이다 — 이 라이브러리는 1 이어도 실행 중 1 + 대기 1 을 겹쳐 보낸다.
+    // 넘치는 쿼리는 연결이 빌 때까지 줄을 선다. `docs/11-INCIDENT-RESPONSE.md` §11.6.
+    max_pipeline: 0,
+  };
+  const client = postgres(connectionString, options);
   return drizzle(client, { schema, casing: 'snake_case' });
 }
 
 type Db = ReturnType<typeof createDb>;
 
+// 개발 서버는 파일을 고칠 때마다 모듈을 다시 읽어 이 변수가 비워진다. 그때마다 새 연결 묶음이 생기고
+// 옛 연결은 닫히지 않은 채 남으므로, 개발에서는 프로세스 전역(globalThis)에 하나만 둔다.
+const globalForDb = globalThis as unknown as { __animalmateDb?: Db };
 let instance: Db | null = null;
 
 function getDb(): Db {
+  if (process.env.NODE_ENV !== 'production') {
+    globalForDb.__animalmateDb ??= createDb();
+    return globalForDb.__animalmateDb;
+  }
   instance ??= createDb();
   return instance;
 }

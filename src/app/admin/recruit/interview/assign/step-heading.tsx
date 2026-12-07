@@ -19,7 +19,8 @@ export function StepHeading({
   right,
   divider = true,
 }: {
-  step: number;
+  /** 번호 동그라미. 탭 안에 들어가 순서가 필요 없는 카드는 주지 않는다. */
+  step?: number;
   title: string;
   /** 이 단계에서 하는 일 한 줄. 없으면 줄을 만들지 않는다. */
   hint?: string;
@@ -34,6 +35,7 @@ export function StepHeading({
       className={`flex flex-wrap items-center justify-between gap-3 ${divider ? 'border-b border-ink-100 pb-3' : ''}`}
     >
       <div className="flex items-center gap-2.5">
+        {step !== undefined ? (
         <span
           aria-hidden
           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-bold tabular-nums ${
@@ -46,9 +48,10 @@ export function StepHeading({
         >
           {state === 'done' ? <Icon name="check" size={15} /> : step}
         </span>
+        ) : null}
         <div>
           <h2 className="text-base font-bold text-ink-900">{title}</h2>
-          {hint && <p className="text-[12px] text-ink-500">{hint}</p>}
+          {hint && <p className="text-[13px] leading-relaxed text-ink-500">{hint}</p>}
         </div>
       </div>
       {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}

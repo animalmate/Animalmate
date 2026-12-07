@@ -4,15 +4,16 @@ import { HelpButton } from '@/components/help-button';
 import type { Role } from '@/auth/permissions';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Icon } from '@/components/icon';
-import { suggestNextPanelName } from '@/recruit/display';
-import { StepHeading, AssignProgress } from './step-heading';
-import { timeAxisOf } from '@/recruit/timetable';
+import { slotPlaceLabel, suggestNextPanelName } from '@/recruit/display';
+import { AssignProgress } from './step-heading';
+import { formatTimeRange, timeAxisOf } from '@/recruit/timetable';
+import { Modal } from '@/components/modal';
 import { kstToday } from '@/lib/kst-date';
 import type { DutyRow } from '@/recruit/duty-rules';
 import { isPrivileged } from '@/auth/permissions';
 import { TimetableModal } from './timetable-modal';
 import { PasteImportModal } from './paste-import';
-import { AssignBoard } from './assign-board';
+import { AssignBoard, type BoardMode } from './assign-board';
 import type { InterviewerRef } from '@/recruit/slot-interviewers';
 import { DutyRoster } from './duty-roster';
 import { RecruitNav } from '@/components/recruit-nav';
@@ -20,7 +21,15 @@ import { ScreenNotes } from '@/components/screen-notes';
 import { StaffTimetableButton } from '@/components/staff-timetable-button';
 import { useTeams } from '@/components/use-teams';
 import { Toast } from '@/components/toast';
-import { Button, Card, CardSkeleton, Field, Input, SecondaryButton, Select, StatusMessage, TeamOptions, ToolbarSelect } from '@/components/ui';
+import { Button, Card, CardSkeleton, Field, Input, SecondaryButton, Select, StatusMessage, ToolbarSelect } from '@/components/ui';
+
+type AssignMode = BoardMode | 'duty';
+
+const ASSIGN_MODES: { key: AssignMode; label: string; icon: string }[] = [
+  { key: 'applicants', label: '지원자', icon: 'users' },
+  { key: 'interviewers', label: '면접관', icon: 'userPlus' },
+  { key: 'duty', label: '대기실 업무', icon: 'clock' },
+];
 
 export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
   const [cohorts, setCohorts] = useState<any[]>([]);
@@ -28,7 +37,7 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
   const [cohortsLoading, setCohortsLoading] = useState(true);
   const [selectedCohortId, setSelectedCohortId] = useState('');
   // 배정도 팀 단위로 한다 — 팀별 메모지도 이 필터를 따라간다.
-  const { teams, loading: teamsLoading } = useTeams(selectedCohortId);
+  const { teams } = useTeams(selectedCohortId);
   const [selectedTeam, setSelectedTeam] = useState('ALL');
   const [slots, setSlots] = useState<any[]>([]);
   const [applicants, setApplicants] = useState<any[]>([]);
@@ -57,7 +66,8 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
   const [showTimetable, setShowTimetable] = useState(false);
   const [showPaste, setShowPaste] = useState(false);
   // 조 만들기 폼의 접힘. null = 사람이 아직 손대지 않음 → 조가 하나도 없을 때만 저절로 펼친다.
-  const [createOpen, setCreateOpen] = useState<boolean | null>(null);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [mode, setMode] = useState<AssignMode>('applicants');
   // 되돌리기 더미. 엑셀에는 Ctrl+Z 가 있는데 화면에는 없어서, 수십 명을 잘못 옮기면
   // 한 명씩 되짚어야 했다. 앞자리만 들고 있으면 되돌리기는 같은 일괄 배정 한 번이다.
   const [undoStack, setUndoStack] = useState<
@@ -209,6 +219,7 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
           )
         );
         setMessage('');
+        setCreateModalOpen(false);
         setToast(`${panelName.trim()} (${data.slots.length}칸)을 만들었어요.`);
         // 다음 조 이름을 미리 채워 둔다 — 안 그러면 두 번째 조를 만들 때마다 지우고 다시 써야 하고,
         // 그대로 누르면 "이미 있는 이름"에서 막힌다.
@@ -421,7 +432,35 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
 
   // 이미 있는 조 이름(중복 생성 방지 + 안내). 슬롯이 곧 조 목록이다.
   const existingPanels = [...new Set(slots.map((s) => (s.panel ?? '').trim()).filter(Boolean))];
-  const isCreateOpen = createOpen ?? existingPanels.length === 0;
+  // 조 이름 없이 만들어진 칸도 조다(보드는 '조 미지정'으로 묶는다). 이름만 보고 "조가 없다"로 판단하면
+  // 칸이 있는데도 조 만들기가 펼쳐지고 엑셀 붙여넣기가 잠긴다.
+  const hasSlots = slots.length > 0;
+  const panelKeys = [...new Set(slots.map((s) => (s.panel ?? '').trim()))];
+  const panelGroups = panelKeys
+    .map((key) => {
+      const list = slots
+        .filter((s) => (s.panel ?? '').trim() === key)
+        .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+      const first = list[0]!;
+      const last = list[list.length - 1]!;
+      const startMs = new Date(first.startsAt).getTime();
+      const endMs = new Date(last.startsAt).getTime() + (last.durationMin ?? 30) * 60_000;
+      return {
+        key,
+        name: key || '조 미지정',
+        startMs,
+        count: list.length,
+        date: new Date(startMs).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short' }),
+        range: formatTimeRange(startMs, Math.round((endMs - startMs) / 60_000)),
+        place: slotPlaceLabel(first),
+      };
+    })
+    .sort((a, b) => a.startMs - b.startMs);
+
+  const openCreateModal = () => {
+    setMessage('');
+    setCreateModalOpen(true);
+  };
 
   // 2단계 머리글이 쓰는 두 숫자. 진행 막대는 "몇 명 남았나", 경고는 "당일 빌 자리가 있나"를 본다.
   const unassignedCount = applicants.filter((a) => !a.slotId).length;
@@ -480,21 +519,16 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
               아래 '현재 현황 보기'는 지원자까지 넣은 공지용 표이고, 이쪽은 운영진 배정만 본다. */}
           <StaffTimetableButton cohortId={selectedCohortId} />
 
-          <ToolbarSelect
-            label="팀"
-            loading={teamsLoading}
-            value={selectedTeam}
-            onChange={(e) => setSelectedTeam(e.target.value)}
-          >
-            <option value="ALL">전체</option>
-            <TeamOptions teams={teams} loading={teamsLoading} />
-          </ToolbarSelect>
-
+          {/* 팀 필터는 여기 두지 않는다 — 거르는 대상이 왼쪽 지원자 명단 하나뿐이라 그 명단 안(이름 검색 밑)에 있다. */}
           <ToolbarSelect
             label="기수"
             loading={cohortsLoading}
             value={selectedCohortId}
-            onChange={(e) => setSelectedCohortId(e.target.value)}
+            onChange={(e) => {
+              setSelectedCohortId(e.target.value);
+              // 기수마다 팀 목록이 다르다. 남겨 두면 새 기수에 없는 팀으로 걸러져 명단이 텅 빈다.
+              setSelectedTeam('ALL');
+            }}
           >
             {cohorts.map((c) => (
               <option key={c.id} value={c.id}>
@@ -510,255 +544,297 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
       <ScreenNotes
         screen="interview-assign"
         cohortId={selectedCohortId}
-        team={selectedTeam}
         title="면접 배정 운영진 공용 메모지"
       />
 
-      {/* 1. 조 만들기 — 조 = 방 하나를 잡고 하루 종일 유지되는 트랙(지난 기수 시간표의 A조·B조·비대면 파견).
-             시작~종료를 소요 시간으로 잘라 슬롯을 한 번에 만든다. 예전에는 칸을 하나씩 만들게 해서
-             10:00~18:00 을 30분으로 쪼개면 같은 폼을 16번 채워야 했다.
-
-             조를 다 만들고 나면 이 폼은 다시 쓸 일이 거의 없다. 그런데도 늘 펼쳐져 있어서
-             화면 첫 판을 통째로 차지했고, 정작 매일 쓰는 배정 보드는 스크롤 아래에 있었다.
-             **이미 조가 있으면 접어 둔다** — 필요하면 '조 추가'로 편다. */}
-      <Card className={isCreateOpen ? 'space-y-5' : 'space-y-0'}>
-        <StepHeading
-          step={1}
-          divider={isCreateOpen}
-          title="조 만들기"
-          hint={
-            existingPanels.length > 0
-              ? `${existingPanels.join(' · ')} — 슬롯 ${slots.length}칸`
-              : '먼저 조를 만들어야 지원자를 앉힐 자리가 생깁니다'
-          }
-          state={existingPanels.length > 0 ? 'done' : 'current'}
-          right={
-            <SecondaryButton type="button" onClick={() => setCreateOpen(!isCreateOpen)} aria-expanded={isCreateOpen}>
-              <Icon name={isCreateOpen ? 'chevronDown' : 'plus'} size={14} className="mr-1 inline" />
-              {isCreateOpen ? '접기' : '조 추가'}
-            </SecondaryButton>
-          }
-        />
-
-        {isCreateOpen && (
-        <>
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          {/* 두 값 중 하나를 고르는 것이므로 라디오 그룹으로 묶는다(키보드 화살표 이동·스크린리더 대응). */}
-          <div
-            role="radiogroup"
-            aria-label="면접 방식"
-            className="inline-flex items-center gap-0.5 rounded-xl bg-cream-100 p-1 text-[13px] font-semibold"
-          >
-            {[
-              { remote: false, label: '대면' },
-              { remote: true, label: '비대면' },
-            ].map((opt) => (
-              <button
-                key={opt.label}
-                type="button"
-                role="radio"
-                aria-checked={isRemote === opt.remote}
-                onClick={() => setIsRemote(opt.remote)}
-                className={`flex min-h-tap items-center rounded-lg px-4 transition-colors ${
-                  isRemote === opt.remote
-                    ? 'bg-white text-ink-900 shadow-card'
-                    : 'text-ink-500 hover:text-ink-900'
-                }`}
+      {/* 조 — 방 하나를 잡고 하루 종일 유지되는 트랙(A조·B조·비대면 파견). 만드는 일은 기수에 몇 번뿐이라
+          팝업에서 하고, 여기에는 지금 있는 조를 한 줄로만 보여 준다. 매일 쓰는 보드가 첫 화면에 오게 한다. */}
+      <Card className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3.5">
+        <span className="text-sm font-bold text-ink-900">조</span>
+        {hasSlots ? (
+          <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+            {panelGroups.map((g) => (
+              <span
+                key={g.key || '(none)'}
+                className="inline-flex flex-wrap items-center gap-x-1.5 rounded-lg border border-ink-200 bg-cream-50 px-2.5 py-1 text-[12px] text-ink-700"
               >
-                {opt.label}
-              </button>
+                <strong className="font-bold text-ink-900">{g.name}</strong>
+                <span className="tabular-nums">
+                  {g.date} {g.range}
+                </span>
+                <span className="text-ink-500">
+                  · {g.count}칸{g.place ? ` · ${g.place}` : ''}
+                </span>
+              </span>
             ))}
           </div>
-        </div>
-
-        {/* 라벨은 전부 한 줄짜리로 맞추고 도움말은 표 아래 한 곳에 모은다.
-            예전에는 items-end 였는데 장소 필드에만 hint 가 붙어 있어서, 아래를 기준으로 정렬되는 바람에
-            그 셀렉트만 한 줄 위로 떠 다른 컨트롤과 높이가 어긋났다. */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {/* 조 구성은 기수마다 다르다 — 대면만 3개일 수도, 비대면이 없을 수도 있다.
-              그래서 이름은 자유 입력이고 목록도 코드에 두지 않는다. */}
-          <Field
-            label="조 이름"
-            hint={existingPanels.length > 0 ? `이미 있는 조: ${existingPanels.join(' · ')}` : '원하는 대로 지으세요(예: A조 · 비대면 파견)'}
-          >
-            <Input
-              type="text"
-              placeholder="예: A조"
-              value={panelName}
-              onChange={(e) => setPanelName(e.target.value)}
-            />
-          </Field>
-
-          <Field label="면접 날짜">
-            <Input type="date" value={slotDate} onChange={(e) => setSlotDate(e.target.value)} />
-          </Field>
-
-          <Field label="시작 시각">
-            <Select value={slotTime} onChange={(e) => setSlotTime(e.target.value)}>
-              {timeOptions.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </Select>
-          </Field>
-
-          {/* 종료 시각은 **그 시각 전까지** 만든다 — 18:00 을 고르면 17:30~18:00 이 마지막 칸이다.
-              "18:00 까지"라고 말했을 때 사람이 기대하는 것이 그것이다. */}
-          <Field label="종료 시각" hint="이 시각 전까지 만듭니다">
-            <Select value={slotEndTime} onChange={(e) => setSlotEndTime(e.target.value)}>
-              {timeOptions.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </Select>
-          </Field>
-
-          <Field label="한 칸 길이">
-            <Select value={slotDuration} onChange={(e) => setSlotDuration(e.target.value)}>
-              <option value="10">10분</option>
-              <option value="15">15분</option>
-              <option value="20">20분</option>
-              <option value="30">30분</option>
-              <option value="40">40분</option>
-            </Select>
-          </Field>
-
-          {!isRemote ? (
-            <Field
-              label="면접 장소"
-              hint={
-                !venuesLoading && venuePresets.length === 0
-                  ? '이 기수에 등록된 장소가 없습니다. 0. 공고 설정에서 먼저 등록해 주세요.'
-                  : undefined
-              }
-            >
-              <Select
-                loading={venuesLoading}
-                value={selectedVenue}
-                onChange={(e) => setSelectedVenue(e.target.value)}
-              >
-                {venuePresets.length > 0 ? (
-                  venuePresets.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))
-                ) : (
-                  <option value="">등록된 면접 장소가 없습니다</option>
-                )}
-              </Select>
-            </Field>
-          ) : (
-            <Field label="화상 링크">
-              <Input
-                type="text"
-                placeholder="https://zoom.us/j/..."
-                value={slotLink}
-                onChange={(e) => setSlotLink(e.target.value)}
-              />
-            </Field>
-          )}
-
-          {/* 셀 높이가 모두 같으므로 items-end 로 버튼 바닥을 컨트롤 바닥에 맞춘다. */}
-          <div className="flex h-full items-end">
-            <Button type="button" disabled={loading} onClick={handleCreatePanel} className="w-full">
-              {loading ? '만드는 중…' : `조 만들기${plannedSlotCount > 0 ? ` (${plannedSlotCount}칸)` : ''}`}
-            </Button>
-          </div>
-        </div>
-
-        <p className="text-[13px] text-ink-500">
-          조는 <strong>방 하나를 잡고 하루 종일 유지되는 트랙</strong>입니다. 조를 만든 뒤 아래에서 시간대마다
-          면접관과 지원자를 배정하세요.{' '}
-          {isRemote
-            ? '비대면 조는 화상 링크가 지원자 조회 화면에 그대로 노출됩니다.'
-            : '면접 장소는 “0. 공고·마감 설정”에서 등록한 프리셋 중에서 고릅니다.'}
-        </p>
-        </>
-        )}
-      </Card>
-
-      <StatusMessage text={message} />
-
-      {/* 3. 지원자 배정 보드 — 미배정 명단에서 골라 시간표에 앉힌다.
-          예전에는 지원자 한 줄에 슬롯 드롭다운 하나였다(200명 = 드롭다운 200번). */}
-      <Card className="space-y-4">
-        <StepHeading
-          step={2}
-          title="지원자·면접관 배정"
-          hint="왼쪽에서 사람을 고르고, 오른쪽 시간표의 줄을 누르면 앉습니다"
-          state={existingPanels.length === 0 ? 'todo' : unassignedCount === 0 ? 'done' : 'current'}
-          right={
-            <>
-              <AssignProgress done={applicants.length - unassignedCount} total={applicants.length} />
-              {/* 면접관을 빠뜨린 줄은 당일 그 시간대에 아무도 없다는 뜻이다 — 숫자로 남겨 둔다. */}
-              {slotsMissingInterviewer > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold tabular-nums text-amber-700">
-                  <Icon name="alert" size={12} className="inline" />
-                  면접관 없는 줄 {slotsMissingInterviewer}
-                </span>
-              )}
-            </>
-          }
-        />
-
-        {/* 가장 빠른 길을 가장 눈에 띄게 둔다. 회장단은 대개 엑셀에서 표를 이미 완성해 오는데,
-            그 버튼이 카드 구석의 회색 글씨면 아무도 못 찾고 200번을 손으로 넣는다. */}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" onClick={() => setShowPaste(true)} disabled={existingPanels.length === 0}>
-            <Icon name="layers" size={15} className="inline" />
-            엑셀 시간표 붙여넣기
-          </Button>
-          <SecondaryButton type="button" onClick={() => setShowTimetable(true)} disabled={slots.length === 0}>
-            <Icon name="doc" size={14} className="inline" />
-            시간표 한 장으로 보기
-          </SecondaryButton>
-          {/* 단축키만 두면 아무도 있는 줄 모른다 — 버튼으로도 보여 주고 단축키를 옆에 적는다. */}
-          {undoStack.length > 0 && (
-            <SecondaryButton type="button" onClick={handleUndo} title="Ctrl+Z">
-              <Icon name="refresh" size={14} className="inline" />
-              되돌리기 ({undoStack[undoStack.length - 1]!.label}) · Ctrl+Z
-            </SecondaryButton>
-          )}
-        </div>
-
-        {fetching && slots.length === 0 && applicants.length === 0 ? (
-          <CardSkeleton rows={3} label="배정 보드 불러오는 중" />
         ) : (
-          <AssignBoard
-            applicants={applicants}
-            slots={slots}
-            interviewersBySlot={slotInterviewersMap}
-            staffMembers={staffMembers}
-            teamFilter={selectedTeam}
-            canManage={isPrivileged(role)}
-            onAssign={(ids, slotId) => handleBulkAssign(ids.map((applicantId) => ({ applicantId, slotId })))}
-            onUnassign={(applicantId) => handleBulkAssign([{ applicantId, slotId: null }])}
-            onFillInterviewers={handleFillInterviewers}
-            onNoteChange={handleNoteChange}
-            onDeleteSlot={handleDeleteSlot}
-          />
+          <span className="min-w-0 flex-1 text-[13px] text-ink-500">
+            아직 조가 없어요. 조를 만들어야 지원자를 앉힐 자리가 생겨요.
+          </span>
+        )}
+        {hasSlots ? (
+          <SecondaryButton type="button" onClick={openCreateModal} className="ml-auto">
+            <Icon name="plus" size={15} />조 추가
+          </SecondaryButton>
+        ) : (
+          <Button type="button" onClick={openCreateModal} className="ml-auto">
+            <Icon name="plus" size={16} />첫 조 만들기
+          </Button>
         )}
       </Card>
 
+      {!createModalOpen ? <StatusMessage text={message} /> : null}
 
-      <DutyRoster
-        step={3}
-        cohortId={selectedCohortId}
-        startTimes={startTimes}
-        durationAt={durationAt}
-        staffMembers={staffMembers}
-        canManage={isPrivileged(role)}
-        onLoaded={handleDutiesLoaded}
-      />
+      {/* 배정 — 같은 시간표를 두고 지금 넣는 것만 바꾼다. 한 번에 한 가지 일만 보이게 한다.
+          모양은 공고 편집 화면과 같은 밑줄 탭이고, 폰에서는 한 줄로 가로로 넘긴다. */}
+      <div className="space-y-4">
+        <div
+          role="tablist"
+          aria-label="배정할 것"
+          className="flex gap-x-1 overflow-x-auto border-b-[1.5px] border-ink-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {ASSIGN_MODES.map((m) => {
+            const active = mode === m.key;
+            const badge =
+              m.key === 'applicants'
+                ? { text: `${applicants.length - unassignedCount}/${applicants.length}`, warn: unassignedCount > 0 }
+                : m.key === 'interviewers' && slotsMissingInterviewer > 0
+                  ? { text: `빈 줄 ${slotsMissingInterviewer}`, warn: true }
+                  : null;
+            return (
+              <button
+                key={m.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setMode(m.key)}
+                className={`-mb-[1.5px] inline-flex min-h-[48px] shrink-0 items-center gap-2 whitespace-nowrap rounded-t-xl border-b-[3px] px-4 text-sm transition-colors sm:px-5 ${
+                  active
+                    ? 'border-blue-600 font-bold text-blue-700'
+                    : 'border-transparent font-semibold text-ink-500 hover:border-ink-300 hover:bg-white/70 hover:text-ink-900'
+                }`}
+              >
+                <Icon name={m.icon} size={16} className={active ? 'text-blue-600' : ''} />
+                {m.label}
+                {badge ? (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                      badge.warn ? 'bg-amber-100 text-amber-700' : 'bg-success-100 text-success-700'
+                    }`}
+                  >
+                    {badge.text}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+
+        {mode !== 'duty' ? (
+          <Card className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {mode === 'applicants' ? (
+                  <AssignProgress done={applicants.length - unassignedCount} total={applicants.length} />
+                ) : slotsMissingInterviewer > 0 ? (
+                  // 면접관을 빠뜨린 줄은 당일 그 시간대에 아무도 없다는 뜻이다 — 숫자로 남겨 둔다.
+                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-1 text-[12px] font-bold tabular-nums text-amber-700">
+                    <Icon name="alert" size={13} />
+                    지원자는 있는데 면접관이 없는 줄 {slotsMissingInterviewer}
+                  </span>
+                ) : (
+                  <span className="text-[13px] text-ink-500">면접관은 줄마다 넣고, 오른쪽 아래 파란 점을 끌면 아래 줄에 같은 면접관이 채워져요.</span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {/* 가장 빠른 길을 가장 눈에 띄게 둔다 — 회장단은 대개 엑셀에서 표를 이미 완성해 온다. */}
+                {mode === 'applicants' ? (
+                  <Button type="button" onClick={() => setShowPaste(true)} disabled={!hasSlots}>
+                    <Icon name="layers" size={15} />
+                    엑셀 시간표 붙여넣기
+                  </Button>
+                ) : null}
+                <SecondaryButton type="button" onClick={() => setShowTimetable(true)} disabled={!hasSlots}>
+                  <Icon name="doc" size={14} />
+                  시간표 한 장으로 보기
+                </SecondaryButton>
+                {/* 단축키만 두면 아무도 있는 줄 모른다 — 버튼으로도 보여 주고 단축키를 옆에 적는다. */}
+                {undoStack.length > 0 && (
+                  <SecondaryButton type="button" onClick={handleUndo} title="Ctrl+Z">
+                    <Icon name="refresh" size={14} />
+                    되돌리기 ({undoStack[undoStack.length - 1]!.label})
+                  </SecondaryButton>
+                )}
+              </div>
+            </div>
+
+            {fetching && slots.length === 0 && applicants.length === 0 ? (
+              <CardSkeleton rows={3} label="배정 보드 불러오는 중" />
+            ) : (
+              <AssignBoard
+                mode={mode}
+                applicants={applicants}
+                slots={slots}
+                interviewersBySlot={slotInterviewersMap}
+                staffMembers={staffMembers}
+                teams={teams}
+                teamFilter={selectedTeam}
+                onTeamFilterChange={setSelectedTeam}
+                canManage={isPrivileged(role)}
+                onAssign={(ids, slotId) => handleBulkAssign(ids.map((applicantId) => ({ applicantId, slotId })))}
+                onUnassign={(applicantId) => handleBulkAssign([{ applicantId, slotId: null }])}
+                onFillInterviewers={handleFillInterviewers}
+                onNoteChange={handleNoteChange}
+                onDeleteSlot={handleDeleteSlot}
+              />
+            )}
+          </Card>
+        ) : null}
+
+        {/* 대기실 표는 늘 불러 둔다 — '시간표 한 장으로 보기'가 같은 데이터를 쓴다. 탭이 아닐 때는 숨기기만 한다. */}
+        <div className={mode === 'duty' ? '' : 'hidden'}>
+          <DutyRoster
+            cohortId={selectedCohortId}
+            startTimes={startTimes}
+            durationAt={durationAt}
+            staffMembers={staffMembers}
+            canManage={isPrivileged(role)}
+            onLoaded={handleDutiesLoaded}
+          />
+        </div>
+      </div>
+
+      {createModalOpen ? (
+        <Modal
+          title="조 만들기"
+          size="lg"
+          onClose={() => {
+            if (!loading) setCreateModalOpen(false);
+          }}
+          footer={
+            <div className="flex justify-end gap-2">
+              <SecondaryButton type="button" disabled={loading} onClick={() => setCreateModalOpen(false)}>
+                취소
+              </SecondaryButton>
+              <Button type="button" disabled={loading} onClick={() => void handleCreatePanel()}>
+                {loading ? '만드는 중…' : `조 만들기${plannedSlotCount > 0 ? ` (${plannedSlotCount}칸)` : ''}`}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <p className="text-[13px] leading-relaxed text-ink-500">
+              조는 <strong className="text-ink-900">방 하나를 잡고 하루 종일 유지되는 트랙</strong>이에요. 시작~종료 시각을
+              한 칸 길이로 잘라 줄을 한 번에 만들어요.
+            </p>
+            {/* 두 값 중 하나를 고르는 것이므로 라디오 그룹으로 묶는다(키보드 화살표 이동·스크린리더 대응). */}
+            <div
+              role="radiogroup"
+              aria-label="면접 방식"
+              className="inline-flex items-center gap-0.5 rounded-xl bg-cream-100 p-1 text-[13px] font-semibold"
+            >
+              {[
+                { remote: false, label: '대면' },
+                { remote: true, label: '비대면' },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={isRemote === opt.remote}
+                  onClick={() => setIsRemote(opt.remote)}
+                  className={`flex min-h-tap items-center rounded-lg px-4 transition-colors ${
+                    isRemote === opt.remote ? 'bg-white text-ink-900 shadow-card' : 'text-ink-500 hover:text-ink-900'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {/* 조 구성은 기수마다 다르다 — 대면만 3개일 수도, 비대면이 없을 수도 있다.
+                  그래서 이름은 자유 입력이고 목록도 코드에 두지 않는다. */}
+              <Field
+                label="조 이름"
+                hint={existingPanels.length > 0 ? `이미 있는 조: ${existingPanels.join(' · ')}` : '원하는 대로 지으세요(예: A조 · 비대면 파견)'}
+              >
+                <Input type="text" placeholder="예: A조" value={panelName} onChange={(e) => setPanelName(e.target.value)} data-autofocus />
+              </Field>
+
+              <Field label="면접 날짜">
+                <Input type="date" value={slotDate} onChange={(e) => setSlotDate(e.target.value)} />
+              </Field>
+
+              <Field label="시작 시각">
+                <Select value={slotTime} onChange={(e) => setSlotTime(e.target.value)}>
+                  {timeOptions.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              {/* 종료 시각은 **그 시각 전까지** 만든다 — 18:00 을 고르면 17:30~18:00 이 마지막 칸이다. */}
+              <Field label="종료 시각" hint="이 시각 전까지 만들어요">
+                <Select value={slotEndTime} onChange={(e) => setSlotEndTime(e.target.value)}>
+                  {timeOptions.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <Field label="한 칸 길이">
+                <Select value={slotDuration} onChange={(e) => setSlotDuration(e.target.value)}>
+                  <option value="10">10분</option>
+                  <option value="15">15분</option>
+                  <option value="20">20분</option>
+                  <option value="30">30분</option>
+                  <option value="40">40분</option>
+                </Select>
+              </Field>
+
+              {!isRemote ? (
+                <Field
+                  label="면접 장소"
+                  hint={
+                    !venuesLoading && venuePresets.length === 0
+                      ? '이 기수에 등록된 장소가 없어요. 0. 공고 설정에서 먼저 등록해 주세요.'
+                      : '“0. 공고·마감 설정”에서 등록한 장소 중에서 골라요.'
+                  }
+                >
+                  <Select loading={venuesLoading} value={selectedVenue} onChange={(e) => setSelectedVenue(e.target.value)}>
+                    {venuePresets.length > 0 ? (
+                      venuePresets.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="">등록된 면접 장소가 없습니다</option>
+                    )}
+                  </Select>
+                </Field>
+              ) : (
+                <Field label="화상 링크" hint="비대면 조의 링크는 지원자 조회 화면에 그대로 보여요.">
+                  <Input type="text" placeholder="https://zoom.us/j/..." value={slotLink} onChange={(e) => setSlotLink(e.target.value)} />
+                </Field>
+              )}
+            </div>
+            <StatusMessage text={message} />
+          </div>
+        </Modal>
+      ) : null}
 
       {showPaste && (
         <PasteImportModal
           slots={slots}
           applicants={applicants}
-          panelNames={existingPanels}
+          panelNames={panelKeys}
           onClose={() => setShowPaste(false)}
           onApply={(assignments) => handleBulkAssign(assignments)}
         />

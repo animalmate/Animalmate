@@ -6,6 +6,8 @@
 export interface Candidate {
   id: string;
   name: string;
+  /** 후보 목록에 그릴 이름. 동명이인이면 '가나다(0013)'. 찾기·정렬은 name 으로 한다. */
+  label?: string;
   team: string | null;
   /** 이미 앉아 있으면 그 슬롯 id. 미배정이면 null. */
   seatedSlotId: string | null;
