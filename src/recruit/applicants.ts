@@ -93,6 +93,19 @@ export async function listApplicantIdsByCohort(cohortId: string): Promise<string
   return rows.map((r) => r.id);
 }
 
+/**
+ * 기수 지원자 수를 상태별로 센다(없는 상태는 빠진다). 공개 스위치를 켜기 전 "결과가 정해지지 않은 사람"을
+ * 세는 데 쓴다(public-switch-rules `scheduleBlockedByUndecided`·`resultBlockedByUnfinished`).
+ */
+export async function countApplicantsByStatus(cohortId: string): Promise<Partial<Record<RecruitStatus, number>>> {
+  const rows = await db
+    .select({ status: recruitApplicants.status, n: sql<number>`count(*)::int` })
+    .from(recruitApplicants)
+    .where(eq(recruitApplicants.cohortId, cohortId))
+    .groupBy(recruitApplicants.status);
+  return Object.fromEntries(rows.map((r) => [r.status, r.n])) as Partial<Record<RecruitStatus, number>>;
+}
+
 export async function getApplicantById(id: string) {
   const [found] = await db
     .select()

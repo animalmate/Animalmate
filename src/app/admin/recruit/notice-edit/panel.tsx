@@ -93,6 +93,9 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
   const [saveError, setSaveError] = useState('');
   const [closeError, setCloseError] = useState('');
   const [switchNotice, setSwitchNotice] = useState('');
+  // 공개를 켜려 했는데 결과가 정해지지 않은 지원자가 남아 서버가 막았는가 — 정리하러 갈 화면을 함께 띄운다.
+  // schedule = 서류 결과 없음(2번 서류 집계), result = 최종 결과 없음(6번 최종 결정).
+  const [publishBlocked, setPublishBlocked] = useState<'schedule' | 'result' | null>(null);
   const [toast, setToast] = useState('');
   // 저장하지 않은 변경사항을 잃을 수 있는 동작(기수 전환·되돌리기) 전 확인 모달.
   // 새 기수 생성은 자기 팝업 안에서 같은 경고를 보여 준다.
@@ -308,6 +311,7 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
     setCohortError('');
     setCloseError('');
     setSwitchNotice('');
+    setPublishBlocked(null);
     setSaveError('');
   };
 
@@ -596,6 +600,7 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
     setResultPublic(nextResult);
     setSaving(true);
     setSwitchNotice('');
+    setPublishBlocked(null);
     try {
       const res = await fetch(`/api/recruit/cohorts/${selectedCohortId}`, {
         method: 'PATCH',
@@ -612,6 +617,10 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
       } else {
         setSchedulePublic(prev.schedule);
         setResultPublic(prev.result);
+        // 결과가 정해지지 않은 지원자가 남아 있어 서버가 막았다 — 경고와 함께 정리하러 갈 곳을 보여 준다.
+        setPublishBlocked(
+          data.error === 'undecided_applicants' ? 'schedule' : data.error === 'unfinished_applicants' ? 'result' : null
+        );
         setSwitchNotice(`❌ ${data.message || data.error || '공개 설정을 변경하지 못했어요.'}`);
       }
     } catch (err: any) {
@@ -887,6 +896,15 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
             </div>
 
             <StatusMessage text={switchNotice} />
+            {publishBlocked ? (
+              <a
+                href={publishBlocked === 'schedule' ? '/admin/recruit/tally' : '/admin/recruit/final'}
+                className="inline-flex min-h-tap items-center gap-1.5 text-[13px] font-semibold text-blue-700 hover:underline"
+              >
+                {publishBlocked === 'schedule' ? '2. 서류 집계·확정에서 결정하기' : '6. 최종 결정·공개에서 정리하기'}
+                <Icon name="chevronRight" size={14} />
+              </a>
+            ) : null}
           </Card>
 
           {/* 결과 안내 메일 */}

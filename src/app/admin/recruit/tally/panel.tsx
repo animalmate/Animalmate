@@ -222,6 +222,47 @@ export function RecruitTallyPanel({ role }: { role: Role }) {
     }
   };
 
+  // 합격도 불합격도 되지 않은 사람(`received`). 합격만 확정하고 불합격 처리를 건너뛰면 이렇게 남는다.
+  // 이 사람들이 있으면 면접 일정 공개를 켤 수 없다(서버가 막는다, public-switch-rules) — 공개해 봐야 조회에는
+  // "접수 완료"로만 보이고 결과 메일도 가지 않기 때문이다. 그래서 한 번에 정리하는 버튼을 둔다.
+  // 띄우는 때: 한 명이라도 결정했을 때(결정을 시작했으면 남은 사람이 보여야 한다), 또는 이미 공개 중일 때
+  // (공개 뒤 추가 모집으로 들어온 사람). 아직 아무도 결정하지 않은 심사 단계에는 띄우지 않는다 — 전원이
+  // received 라 "전원 불합격 처리" 버튼이 되어 버린다. 팀 필터와 상관없이 기수 전체를 센다.
+  const selectedCohort = cohorts.find((c) => c.id === selectedCohortId);
+  const undecided = applicants.filter((a) => a.status === 'received');
+  const anyDecided = applicants.some((a) => a.status !== 'received');
+  const schedulePublicNow = !!selectedCohort?.schedulePublic;
+  const showUndecidedWarning = undecided.length > 0 && (anyDecided || schedulePublicNow) && !fetching;
+  const [failUndecidedOpen, setFailUndecidedOpen] = useState(false);
+  const [failUndecidedError, setFailUndecidedError] = useState('');
+
+  const handleFailUndecided = async () => {
+    // 지금 화면에 보이는 사람만 바꾼다(id 를 넘긴다) — 확인을 누르는 사이 새로 접수된 사람까지 떨어뜨리지 않게.
+    const ids = undecided.map((a) => a.id);
+    if (ids.length === 0) return;
+    setLoading(true);
+    setFailUndecidedError('');
+    try {
+      const res = await fetch('/api/recruit/applicants', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'bulk_status', ids, status: 'doc_fail', cohortId: selectedCohortId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFailUndecidedError(`❌ ${data.message || data.error || '처리하지 못했습니다.'}`);
+        return;
+      }
+      setFailUndecidedOpen(false);
+      setMessage(`✅ 서류 결과를 정하지 않았던 ${data.updatedCount}명을 [서류 불합격]으로 처리했습니다.`);
+      await fetchApplicantsAndScores();
+    } catch {
+      setFailUndecidedError('❌ 요청을 보내지 못했습니다. 연결을 확인해 주세요.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   /** 이관에 성공하면 true — 팝업은 성공했을 때만 닫는다. */
   const handleBulkReassignTeam = async (newTeam: string): Promise<boolean> => {
     if (selectedIds.size === 0) return false;
@@ -295,6 +336,35 @@ export function RecruitTallyPanel({ role }: { role: Role }) {
       </div>
 
       <RecruitNav role={role} />
+
+      {showUndecidedWarning ? (
+        <Banner kind="warning" title={`합격도, 불합격도 되지 않은 지원자 ${undecided.length}명`}>
+          <p className="mt-1 text-[13px] leading-relaxed">
+            {schedulePublicNow ? (
+              <>
+                면접 일정이 이미 공개돼 있어서, 이 사람들은 결과 조회에서 <strong>&lsquo;접수 완료&rsquo;</strong>로만 보이고
+                결과 안내 메일도 받지 못해요.
+              </>
+            ) : (
+              <>
+                서류 합격으로 확정하지 않은 사람을 불합격으로 처리해야 <strong>면접 일정/링크 지원자 공개</strong>를 켤 수
+                있어요.
+              </>
+            )}
+          </p>
+          <DangerButton
+            type="button"
+            className="mt-2"
+            disabled={loading}
+            onClick={() => {
+              setFailUndecidedError('');
+              setFailUndecidedOpen(true);
+            }}
+          >
+            남은 {undecided.length}명 불합격 처리
+          </DangerButton>
+        </Banner>
+      ) : null}
 
       {/* KPI 통계 카드 */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -630,6 +700,39 @@ export function RecruitTallyPanel({ role }: { role: Role }) {
             <p className="rounded-xl border border-amber-300/70 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-700">
               이미 서류 결과가 확정된 지원자는 자동으로 건너뛰며, 한 번 확정하면 다시 일괄 변경하기 어렵습니다. 인원수를 확인한 뒤 진행해 주세요.
             </p>
+          </div>
+        </Modal>
+      ) : null}
+
+      {failUndecidedOpen ? (
+        <Modal
+          title={`남은 ${undecided.length}명을 서류 불합격으로 처리할까요?`}
+          onClose={() => {
+            if (!loading) setFailUndecidedOpen(false);
+          }}
+          footer={
+            <div className="flex justify-end gap-2">
+              <SecondaryButton type="button" disabled={loading} onClick={() => setFailUndecidedOpen(false)}>
+                취소
+              </SecondaryButton>
+              <DangerButton type="button" disabled={loading} onClick={() => void handleFailUndecided()}>
+                {loading ? '처리 중…' : `${undecided.length}명 불합격 처리`}
+              </DangerButton>
+            </div>
+          }
+        >
+          <div className="space-y-3 text-sm leading-relaxed text-ink-700">
+            <p>
+              이 기수에서 서류 결과를 정하지 않은{' '}
+              <strong className="font-bold tabular-nums text-ink-900">{undecided.length}명</strong>(팀 필터와 상관없이
+              전체)을 <strong className="text-coral-700">서류 불합격</strong>으로 처리합니다. 결과 조회에 바로 불합격으로
+              보이고, 결과 안내 메일 대상에도 들어갑니다.
+            </p>
+            <p className="rounded-xl border border-amber-300/70 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-700">
+              추가 모집처럼 <strong>아직 심사 중인 사람</strong>이 섞여 있다면 처리하지 말고, 그 사람만 빼고 위 표에서
+              골라 처리해 주세요.
+            </p>
+            {failUndecidedError ? <p className="text-[13px] text-error">{failUndecidedError}</p> : null}
           </div>
         </Modal>
       ) : null}

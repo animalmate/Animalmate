@@ -20,6 +20,7 @@ import { Modal } from '@/components/modal';
 import { RecruitNav } from '@/components/recruit-nav';
 import { Toast } from '@/components/toast';
 import {
+  Banner,
   Button,
   Card,
   CardField,
@@ -164,7 +165,7 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
   };
 
   /** 한 통에 담아 보낸다. 응답의 제외 사유를 사람이 읽을 문장으로 접어 준다. */
-  const bulkStatus = async (ids: string[], status: 'final_pass' | 'final_fail') => {
+  const bulkStatus = async (ids: string[], status: 'final_pass' | 'final_fail' | 'interview_noshow') => {
     if (ids.length === 0) return { ok: true, updated: 0, note: '' };
     const res = await fetch('/api/recruit/applicants', {
       method: 'POST',
@@ -231,6 +232,45 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
   const excluded = {
     unassigned: applicants.filter((a) => a.status === 'doc_pass' && !a.slotId),
     noshow: applicants.filter((a) => a.status === 'interview_noshow'),
+  };
+
+  // 최종 결과를 공개하려면 정리돼 있어야 하는 사람(서버가 막는다, public-switch-rules resultBlockedByUnfinished).
+  // 세 무리를 센다 — 서버가 막는 기준과 같아야 화면의 인원과 막힐 때 문장의 인원이 맞는다.
+  //  - 면접 완료·최종 확정 전(interview_done): 아래 "최종 확정" 버튼이 처리한다
+  //  - 면접을 보지 않은 서류 합격자(doc_pass): 점수도 미참석 표시도 없다 → 미참석 처리 버튼
+  //  - 서류 결과가 없는 사람(received): 2번 서류 집계에서 결정
+  // 띄우는 때: 한 명이라도 최종 확정했거나 이미 공개 중일 때. 면접 기간에는 아직 면접 전인 사람도 doc_pass 라,
+  // 그때 "미참석 처리" 버튼을 띄우면 면접 볼 사람을 미참석으로 만든다.
+  const anyFinal = applicants.some((a) => a.status === 'final_pass' || a.status === 'final_fail');
+  const notInterviewed = applicants.filter((a) => a.status === 'doc_pass');
+  const docUndecided = applicants.filter((a) => a.status === 'received');
+  const finalPending = applicants.filter((a) => a.status === 'interview_done');
+  const unfinishedTotal = finalPending.length + notInterviewed.length + docUndecided.length;
+  const showUnfinished = (anyFinal || resultPublic) && unfinishedTotal > 0;
+  const [noshowOpen, setNoshowOpen] = useState(false);
+  const [noshowError, setNoshowError] = useState('');
+
+  const handleMarkNoshow = async () => {
+    // 화면에 보이는 사람만 바꾼다(id 를 넘긴다) — 누르는 사이 상태가 바뀐 사람까지 건드리지 않게.
+    setLoading(true);
+    setNoshowError('');
+    try {
+      const r = await bulkStatus(
+        notInterviewed.map((a) => a.id),
+        'interview_noshow'
+      );
+      if (!r.ok) {
+        setNoshowError(`❌ ${r.note}`);
+        return;
+      }
+      setNoshowOpen(false);
+      setMessage(`✅ 면접을 보지 않은 ${r.updated}명을 [면접 미참석]으로 처리했습니다.`);
+      await fetchCohortAndApplicants();
+    } catch {
+      setNoshowError('❌ 요청을 보내지 못했습니다. 연결을 확인해 주세요.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   /**
@@ -405,6 +445,49 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
       </div>
 
       <RecruitNav role={role} />
+
+      {showUnfinished ? (
+        <Banner
+          kind="warning"
+          title={`최종 결과가 정해지지 않은 지원자 ${unfinishedTotal}명 — 정리해야 최종 결과를 공개할 수 있어요`}
+        >
+          <div className="mt-1 space-y-2 text-[13px] leading-relaxed">
+            {finalPending.length > 0 ? (
+              <p>
+                면접 완료·최종 확정 전 <strong className="tabular-nums">{finalPending.length}명</strong> — 아래{' '}
+                <strong>최종 확정</strong> 버튼으로 확정해 주세요.
+              </p>
+            ) : null}
+            {notInterviewed.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <span>
+                  면접을 보지 않은 서류 합격자 <strong className="tabular-nums">{notInterviewed.length}명</strong> — 점수도
+                  미참석 표시도 없어요.
+                </span>
+                <DangerButton
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    setNoshowError('');
+                    setNoshowOpen(true);
+                  }}
+                >
+                  {notInterviewed.length}명 미참석 처리
+                </DangerButton>
+              </div>
+            ) : null}
+            {docUndecided.length > 0 ? (
+              <p>
+                서류 결과가 없는 지원자 <strong className="tabular-nums">{docUndecided.length}명</strong> —{' '}
+                <a href="/admin/recruit/tally" className="font-semibold text-blue-700 hover:underline">
+                  2. 서류 집계·확정
+                </a>
+                에서 결정해 주세요.
+              </p>
+            ) : null}
+          </div>
+        </Banner>
+      ) : null}
 
       {/* 공개 스위치. 되돌릴 수 없는 폐기는 화면 맨 아래로 내렸다 — 스위치를 켜고 끄다가
           바로 옆의 파기 버튼을 누를 자리에 두면 안 된다. */}
@@ -744,6 +827,40 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
           </div>
         </Modal>
       )}
+
+      {noshowOpen ? (
+        <Modal
+          title={`면접을 보지 않은 ${notInterviewed.length}명을 미참석으로 처리할까요?`}
+          onClose={() => {
+            if (!loading) setNoshowOpen(false);
+          }}
+          footer={
+            <div className="flex justify-end gap-2">
+              <SecondaryButton type="button" disabled={loading} onClick={() => setNoshowOpen(false)}>
+                취소
+              </SecondaryButton>
+              <DangerButton type="button" disabled={loading} onClick={() => void handleMarkNoshow()}>
+                {loading ? '처리 중…' : `${notInterviewed.length}명 미참석 처리`}
+              </DangerButton>
+            </div>
+          }
+        >
+          <div className="space-y-3 text-sm leading-relaxed text-ink-700">
+            <p>
+              서류 합격 뒤 면접 점수도 미참석 표시도 없는{' '}
+              <strong className="font-bold tabular-nums text-ink-900">{notInterviewed.length}명</strong>을{' '}
+              <strong className="text-coral-700">면접 미참석</strong>으로 처리합니다(팀 필터와 상관없이 전체). 결과 조회에는
+              &lsquo;면접 미참석&rsquo;으로 보입니다.
+            </p>
+            <p className="text-[13px] text-ink-500">{notInterviewed.map((a) => a.name).join(', ')}</p>
+            <p className="rounded-xl border border-amber-300/70 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-700">
+              실제로 면접을 봤는데 점수가 빠진 사람이 있다면 처리하지 말고, 4번 면접 콘솔에서 점수를 넣은 뒤 최종
+              확정해 주세요.
+            </p>
+            {noshowError ? <p className="text-[13px] text-error">{noshowError}</p> : null}
+          </div>
+        </Modal>
+      ) : null}
 
       <Toast text={toast} onDone={() => setToast('')} />
     </div>

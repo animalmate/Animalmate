@@ -3,8 +3,8 @@ import { getCurrentActor } from '@/auth/current-user';
 import { canEditRecruitNotice, isPrivileged, isStaffPlus } from '@/auth/permissions';
 import { deleteCohort, getCohortById, updateCohortPublicSwitches } from '@/recruit/cohorts';
 import { cohortDeleteBlock } from '@/recruit/cohort-delete-rules';
-import { listApplicantIdsByCohort } from '@/recruit/applicants';
-import { resolvePublicSwitches } from '@/recruit/public-switch-rules';
+import { countApplicantsByStatus, listApplicantIdsByCohort } from '@/recruit/applicants';
+import { resolvePublicSwitches, resultBlockedByUnfinished, scheduleBlockedByUndecided } from '@/recruit/public-switch-rules';
 import { internalError } from '@/http/errors';
 import { recordAudit, buildAuditEntry } from '@/auth/audit';
 import { db } from '@/db/client';
@@ -61,6 +61,27 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     );
     if (!resolved.ok) {
       return NextResponse.json({ error: 'invalid_switch_combination', message: resolved.message }, { status: 409 });
+    }
+
+    // 공개를 새로 켤 때, 그 단계의 결과가 정해지지 않은 지원자가 남아 있으면 막는다 — 그 사람들은 조회에서
+    // 끝나지 않은 모습("접수 완료"·"면접 완료 — 결과 대기")으로 남고 결과 메일도 못 받는다.
+    //  - 면접 일정 공개: 합격도 불합격도 아닌 사람(received) → 2번 서류 집계에서 결정
+    //  - 최종 결과 공개: 최종 확정 전(interview_done)·면접 안 본 서류 합격자(doc_pass)·received → 6번에서 정리
+    const beforeSwitches = { schedulePublic: before.schedulePublic, resultPublic: before.resultPublic };
+    const turningOn =
+      (!before.schedulePublic && resolved.next.schedulePublic) || (!before.resultPublic && resolved.next.resultPublic);
+    const counts = turningOn ? await countApplicantsByStatus(id) : {};
+    const scheduleBlock = scheduleBlockedByUndecided(beforeSwitches, resolved.next, counts.received ?? 0);
+    if (scheduleBlock) {
+      return NextResponse.json({ error: 'undecided_applicants', message: scheduleBlock }, { status: 409 });
+    }
+    const resultBlock = resultBlockedByUnfinished(beforeSwitches, resolved.next, {
+      received: counts.received ?? 0,
+      docPass: counts.doc_pass ?? 0,
+      interviewDone: counts.interview_done ?? 0,
+    });
+    if (resultBlock) {
+      return NextResponse.json({ error: 'unfinished_applicants', message: resultBlock }, { status: 409 });
     }
 
     const updated = await updateCohortPublicSwitches(id, resolved.next);

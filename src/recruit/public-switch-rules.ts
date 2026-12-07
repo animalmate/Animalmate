@@ -69,3 +69,62 @@ export function resolvePublicSwitches(
 
   return { ok: true, next };
 }
+
+/**
+ * 면접 일정/링크 공개를 **새로 켜려는데** 서류 결과를 정하지 않은 지원자(`received`)가 남아 있으면 막는다.
+ *
+ * 왜: 합격만 확정하고 불합격 처리를 건너뛰는 일이 흔하다. 그 상태로 공개하면 남은 사람은 결과 조회에서
+ * "접수 완료"로만 보이고 결과 안내 메일도 받지 못한다(lookup-visibility·result-mail-rules 의 DOC_DECIDED 밖).
+ * 조회에서 `received` 를 불합격으로 바꿔 보여 주지 않는 이유: 공개 뒤 추가 모집으로 새로 접수한 사람이
+ * 접수하자마자 "불합격"을 보게 된다. 그래서 결정을 사람이 끝내게 하고, 끝내기 전에는 켜지 못하게 한다.
+ *
+ * 이미 켜져 있는 동안 새로 들어온 접수(추가 모집)는 막지 않는다 — 켜는 순간만 본다.
+ * 막혔을 때 돌려줄 문장을 돌려준다. 막지 않으면 null.
+ */
+export function scheduleBlockedByUndecided(
+  before: PublicSwitches,
+  next: PublicSwitches,
+  undecidedCount: number
+): string | null {
+  if (before.schedulePublic || !next.schedulePublic || undecidedCount <= 0) return null;
+  return `합격도, 불합격도 되지 않은 지원자가 존재합니다(${undecidedCount}명). '2. 서류 집계·확정'에서 모두 결정한 뒤 켜 주세요.`;
+}
+
+/** 최종 결과를 발표하기 전에 정리돼 있어야 하는 사람 수. */
+export interface UnfinishedCounts {
+  /** 서류 결과가 없다(`received`). */
+  received: number;
+  /** 서류 합격 뒤 면접 기록이 없다(`doc_pass`) — 면접을 안 봤는데 미참석 표시도 없다. */
+  docPass: number;
+  /** 면접은 봤는데 최종 확정이 안 됐다(`interview_done`). */
+  interviewDone: number;
+}
+
+/**
+ * 최종 합격 결과 공개를 **새로 켜려는데** 최종 결과가 정해지지 않은 지원자가 남아 있으면 막는다.
+ *
+ * 발표 뒤 조회 화면에 남는 모습(lookup-visibility):
+ *  - `interview_done` → "면접 완료 — 최종 결과가 공개되면 표시" 가 발표 뒤에도 계속 뜬다. 최종 확정을 건너뛴 것.
+ *  - `doc_pass`       → "서류 합격 + 면접 안내" 가 그대로 뜬다. 면접을 안 봤는데 미참석 표시를 안 한 것.
+ *  - `received`       → "접수 완료" 로만 뜬다(추가 모집 접수를 결정하지 않은 것).
+ * 셋 다 최종 결과 안내 메일 대상도 아니다(result-mail-rules FINAL_DECIDED).
+ *
+ * 막지 않는 사람: `doc_fail`(서류에서 끝남), `interview_noshow`(조회에 "면접 미참석"으로 끝난 모습이 뜬다 —
+ * 6번 화면도 "그대로 면접 불참으로 남는다"고 안내한다), `final_*`.
+ * 이미 켜져 있는 동안의 변화는 막지 않는다 — 켜는 순간만 본다.
+ */
+export function resultBlockedByUnfinished(
+  before: PublicSwitches,
+  next: PublicSwitches,
+  counts: UnfinishedCounts
+): string | null {
+  if (before.resultPublic || !next.resultPublic) return null;
+  const parts = [
+    counts.interviewDone > 0 ? `면접 완료·최종 확정 전 ${counts.interviewDone}명` : '',
+    counts.docPass > 0 ? `면접을 보지 않은 서류 합격자 ${counts.docPass}명` : '',
+    counts.received > 0 ? `서류 결과 없음 ${counts.received}명` : '',
+  ].filter(Boolean);
+  if (parts.length === 0) return null;
+  const total = counts.interviewDone + counts.docPass + counts.received;
+  return `최종 결과가 정해지지 않은 지원자가 존재합니다(${total}명 — ${parts.join(', ')}). '6. 최종 결정·공개'에서 모두 정리한 뒤 켜 주세요.`;
+}
