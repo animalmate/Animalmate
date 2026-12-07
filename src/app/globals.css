@@ -1,0 +1,38 @@
+/* 애니멀메이트 — 상태색 변수 + 접근성 기본값(design/handoff/globals.css).
+ *
+ * Pretendard 웹폰트는 **여기서 @import 하지 않는다** — layout.tsx 의 <link> 로 옮겼다.
+ * @import 는 이 파일 맨 앞에 그대로 남아, 브라우저가 "HTML → 이 CSS 다운로드·파싱 → 그제야
+ * jsdelivr 발견 → 새 커넥션(DNS+TCP+TLS) → 53KB CSS → woff2" 를 **한 줄로 세워** 기다리게 했다.
+ * 셋 다 렌더 차단이라 그동안 화면이 비어 있다. <link> 로 옮기면 HTML 파싱 즉시 발견되어
+ * 앱 CSS 와 **동시에** 받고, preconnect 가 커넥션까지 미리 열어 둔다. */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* 예약 상태 배지 5종 (StatusBadge에서 사용) */
+    --status-draft-bg: #ECE9E3;      --status-draft-fg: #767067;
+    --status-ready-bg: #DFEAF8;      --status-ready-fg: #345C99;
+    --status-scheduled-bg: #FAEBC8;  --status-scheduled-fg: #8F5C05;
+    --status-published-bg: #DFF2E6;  --status-published-fg: #226A42;
+    --status-failed-bg: #FDE3E4;     --status-failed-fg: #B23239;
+  }
+  html { -webkit-font-smoothing: antialiased; }
+  body { @apply bg-cream-50 text-ink-700 font-sans; word-break: keep-all; }
+  /* 접근성: 포커스 링 (AA) */
+  :focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(85, 136, 210, .35); }
+  a { @apply text-blue-600; }
+  a:hover { @apply text-blue-700 underline; }
+}
+
+/* 스크롤 리빌은 CSS 가 아니라 IntersectionObserver 로 한다 —
+ * 이유는 src/app/recruit/notice/reveal.tsx 상단 주석 참고(`animation-timeline: view()` 는
+ * 지원 여부와 움직임 줄이기 설정이라는 조용한 스위치 두 개에 걸려 아무 일도 안 일어난다). */
+
+/* 모집 공고 첫 화면 가운데 아래의 "모집 공고 보기" 화살표(recruit/notice/page.tsx)가 아래로 까딱인다. */
+@keyframes scroll-hint {
+  0%, 100% { transform: translateY(-2px); opacity: .7; }
+  50%      { transform: translateY(3px);  opacity: 1; }
+}

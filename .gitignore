@@ -1,0 +1,70 @@
+# 00 규칙 #4: 시크릿/개인정보 커밋 금지 — 아래 항목은 절대 커밋되면 안 된다.
+
+# 환경 변수 / 시크릿
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# 백업 덤프 (PII 포함 — 평문 공개 금지, 02-TECH-STACK §3)
+*.dump
+*.sql.gz
+*.sql.age
+*.sql.gpg
+backups/
+
+# 의존성 / 빌드 산출물
+node_modules/
+.next/
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# 로그 / 임시
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+tmp/
+.cache/
+
+# 에디터
+.vscode/
+.vs/
+.idea/
+*.swp
+
+# 에이전트 도구 상태 — 개인 스킬·설정은 각자의 PC 에만 둔다.
+.omc/
+.claude/
+eval/results/
+
+# 리포 루트의 화면 캡처 — 규칙 #4(개인정보 커밋 금지) 예방.
+# 참고용 캡처를 루트에 그냥 두는 습관이 있었다(11.png·22.png, 면접 시간표). 그 둘은 확인 결과
+# `테스트` 기수의 가명이라 사고는 아니었지만, 같은 화면을 실제 기수로 캡처하면 그대로 실명이 된다.
+# 캡처 속 이름은 grep 으로도 시크릿 스캐너로도 걸리지 않아 사후에 잡을 방법이 없다 — 그래서 막는다.
+# 필요한 캡처는 design/screenshots/ 에 두고, 사람 이름이 찍힌 것은 먼저 가린다.
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+
+# QA 워크스루 임시 산출물(세션 토큰·스크린샷). 커밋 금지.
+.qa-*
+.env.qa
+
+# 인수인계 패키지 — 계정 비밀번호·2FA 시드·복구코드·백업 암호화 키가 들어 있다.
+# 넘겨받는 사람에게는 "압축을 소스 폴더 **바깥**에 풀라"고 안내하지만, 안에 푸는 실수가
+# 한 번만 나도 공개 저장소에 자격증명이 그대로 올라간다(지워도 기록에 남는다). 그래서 막는다.
+계정.txt
+읽어주세요.txt
+인수인계.md
+*인수인계*
+*recovery-code*
+*.zip
+.qa-shots/

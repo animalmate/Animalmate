@@ -1,0 +1,78 @@
+name: 스케줄 유지
+
+# GitHub 은 **커밋이 60일간 없는 리포의 schedule 트리거를 자동으로 끈다.**
+# 여기 걸리는 것이 backup.yml 이다 — 무료 티어에 자동 백업이 없어 그 잡이 유일한 안전망인데,
+# 개발이 멈춘 두 달 뒤 조용히 같이 멈춘다. 백업이 "실패"하는 게 아니라 **아예 돌지 않으므로
+# 실패 알림 메일도 오지 않는다.** 파일럿이 끝나고 방학에 들어간 시점이 가장 위험하다.
+#
+# 이 잡은 **매주** main 의 마지막 커밋 나이를 재서 **45일이 넘었을 때만** 빈 커밋 하나를 민다.
+# 개발이 활발한 동안에는 아무 일도 하지 않는다(히스토리를 더럽히지 않는다).
+#
+# ⚠ **검사 주기 + 임계값(45일)이 60일보다 작아야 한다.** 2026-11-30 까지는 매월 15일에만 검사했는데
+#   그러면 보장이 안 된다 — 44일째에 "아직 여유 있음"으로 넘어가면 다음 검사는 31일 뒤인 75일째이고,
+#   스케줄은 60일째에 이미 꺼져 있다(**이 잡 자신도 함께 꺼지므로 되살릴 주체가 없다**).
+#   마지막 커밋이 대략 매월 1~16일에 떨어지면 그렇게 됐고, 이 잡이 15일에 민 빈 커밋도 두 달 뒤
+#   59~62일째라 스스로 민 커밋으로도 버티지 못했다(07-DECISIONS 173).
+#   주 1회 검사면 빈 커밋이 늦어도 52일째(45+7)에 나가고, 한 주를 건너뛰어도 59일째다.
+#   **주기나 임계값을 바꿀 때는 이 합을 다시 셈할 것.**
+#
+# 알아둘 것 두 가지:
+#  - GITHUB_TOKEN 으로 민 커밋은 다른 워크플로를 트리거하지 않는다(GitHub 사양). 이 빈 커밋
+#    때문에 ci.yml 이 도는 일은 없다.
+#  - 60일 타이머가 정확히 무엇으로 초기화되는지는 GitHub 이 명문화하지 않았다. "커밋 푸시"가
+#    가장 널리 쓰이는 방법이라 그걸 택했다. 그래도 **비활성화 경고 메일이 오면 무시하지 말 것** —
+#    이 잡이 확실한 보장은 아니다.
+
+on:
+  schedule:
+    # 매주 수요일 03:20 UTC. 백업(일요일·1일 18:00 UTC)·테스트 DB 유지(3일마다 03:40 UTC)와
+    # 시각이 겹치지 않는다. 분을 0 으로 두지 않은 이유: 정시는 큐가 몰려 스케줄 실행이 지연된다
+    # (2026-11-15 실행은 03:00 예정이 10:34 에 돌았다).
+    - cron: '20 3 * * 3'
+  workflow_dispatch:
+    inputs:
+      # 빈 커밋을 미는 경로는 개발이 45일 넘게 멈춰야만 실행된다 — 평소에는 한 번도 돌지 않는 코드다.
+      # 액션 버전을 올리거나 브랜치 보호 규칙을 바꾼 뒤에는 이걸 켜고 한 번 돌려, 푸시가 실제로 되는지 본다.
+      force:
+        description: '나이와 무관하게 빈 커밋을 민다(푸시 경로 점검용)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 마지막 커밋 나이 확인
+        id: age
+        run: |
+          set -euo pipefail
+          LAST="$(git log -1 --format=%ct)"
+          NOW="$(date -u +%s)"
+          DAYS=$(( (NOW - LAST) / 86400 ))
+          echo "main 의 마지막 커밋: ${DAYS}일 전 ($(git log -1 --format='%h %ad' --date=short))"
+          echo "days=${DAYS}" >> "$GITHUB_OUTPUT"
+
+      # 문자열 출력이라 fromJSON 으로 숫자로 바꿔 비교한다. 그냥 비교하면 '9' >= 45 같은
+      # 문자열 비교가 될 여지가 있다.
+      - name: 45일 넘었으면 빈 커밋으로 타이머 되돌리기
+        if: fromJSON(steps.age.outputs.days) >= 45 || inputs.force
+        run: |
+          set -euo pipefail
+          git config user.name "animalmate-keepalive-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git commit -q --allow-empty \
+            -m "스케줄 유지 — 백업 워크플로가 60일 비활성으로 꺼지는 것을 막는다"
+          git push -q origin HEAD:main
+          echo "빈 커밋을 밀었다. 60일 타이머가 오늘부터 다시 간다."
+
+      - name: 아직 여유 있음
+        if: fromJSON(steps.age.outputs.days) < 45 && !inputs.force
+        run: echo "마지막 커밋이 ${{ steps.age.outputs.days }}일 전 — 아무것도 하지 않는다."
