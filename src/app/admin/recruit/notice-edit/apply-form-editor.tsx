@@ -63,14 +63,12 @@ export function ApplyFormEditor({
   return (
     <div className="space-y-6">
       <p className="text-[13px] leading-relaxed text-ink-500">
-        공개 지원서(/recruit/apply)에 나오는 문항 문구·안내·선택지입니다.
-        <br />
         <strong className="text-ink-900">문항의 &lsquo;사용&rsquo; 스위치를 끄면 그 항목은 지원서에서 빠집니다.</strong>{' '}
         (이름·전화번호는 결과 조회에 필요해 항상 받습니다.)
       </p>
 
       {/* 문항별 문구·안내·필수 여부 */}
-      <div className="space-y-3">
+      <div className="space-y-3.5">
         {FIELD_KEYS.map((k) => {
           const locked = ALWAYS_ON.includes(k);
           const field = value.fields[k];
@@ -80,12 +78,14 @@ export function ApplyFormEditor({
           return (
             <div
               key={k}
-              className={`rounded-xl border p-3.5 ${off ? 'border-ink-100 bg-cream-25' : 'border-ink-200 bg-white'}`}
+              className={`rounded-xl border p-4 ${off ? 'border-ink-100 bg-cream-25' : 'border-ink-200 bg-white'}`}
             >
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-ink-500">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <span className={`flex items-center gap-2 text-sm font-bold ${off ? 'text-ink-500' : 'text-ink-900'}`}>
                   {FIELD_TITLES[k]}
-                  {off && <span className="ml-2 text-coral-600">지원서에서 빠짐</span>}
+                  {off && (
+                    <span className="rounded-full bg-ink-100 px-2 py-0.5 text-[11px] font-semibold text-ink-700">지원서에서 빠짐</span>
+                  )}
                 </span>
                 <div className="flex items-center gap-3">
                   <label
@@ -119,7 +119,7 @@ export function ApplyFormEditor({
                 </div>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <Input
                   uiSize="sm"
                   type="text"
@@ -132,7 +132,7 @@ export function ApplyFormEditor({
                   disabled={locked}
                 />
                 {blankLabel && (
-                  <p className="text-[12px] font-semibold text-coral-600">
+                  <p className="text-[13px] font-semibold text-coral-600">
                     제목이 비어 있어 지원서에 나오지 않아요. 제목을 넣거나 &lsquo;사용&rsquo;을 꺼 주세요.
                   </p>
                 )}
@@ -153,7 +153,7 @@ export function ApplyFormEditor({
       {/* 지망 팀 — 선택지에는 팀 이름만, 지역·집결지 안내는 팀 설명이 맡는다.
           선택한 값이 그대로 지원자 행에 저장돼 심사·집계 화면의 팀 배지가 되기 때문이다. */}
       <div className="space-y-4 border-t border-ink-100 pt-5">
-        <h3 className="text-sm font-bold text-ink-900">지망 팀</h3>
+        <h3 className="text-[15px] font-bold text-ink-900">지망 팀</h3>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field
             label="희망 팀 선택지 (줄바꿈으로 구분)"
@@ -184,7 +184,7 @@ export function ApplyFormEditor({
 
       {/* 선택지 목록 */}
       <div className="space-y-4 border-t border-ink-100 pt-5">
-        <h3 className="text-sm font-bold text-ink-900">그 밖의 선택지 목록 (줄바꿈으로 구분)</h3>
+        <h3 className="text-[15px] font-bold text-ink-900">그 밖의 선택지 목록 (줄바꿈으로 구분)</h3>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {OPTION_LISTS.map(({ key, title, hint }) => (
             <Field key={String(key)} label={title} hint={hint || undefined}>

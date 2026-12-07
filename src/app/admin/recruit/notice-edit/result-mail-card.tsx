@@ -126,40 +126,40 @@ export function ResultMailCard({
     status.find((s) => s.stage === stage) ?? { stage, queued: 0, sent: 0, failed: 0 };
 
   return (
-    <Card className="space-y-3">
+    <Card className="space-y-4">
       <div>
         <h2 className="text-base font-bold text-ink-900">결과 안내 메일</h2>
-        <p className="mt-1 text-xs text-ink-500">
+        <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-ink-500">
           지원서에 적힌 이메일로 <strong>&ldquo;결과가 나왔으니 홈페이지에서 확인해 주세요&rdquo;</strong> 안내를
           보냅니다. 결과는 조회 화면에서만 보여 줍니다.
         </p>
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {RESULT_MAIL_STAGES.map((stage) => {
           const row = rowOf(stage);
           const locked = !switchOnFor(stage);
           return (
             <div
               key={stage}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ink-200 bg-white p-3.5"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-200 bg-white px-4 py-3.5"
             >
-              <div className="min-w-0">
-                <p className="text-[13px] font-bold text-ink-900">{STAGE_LABEL[stage]}</p>
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-sm font-bold text-ink-900">{STAGE_LABEL[stage]}</p>
                 {/* 누구에게 가는 안내인지 한 줄. 없으면 셋을 다 눌러야 하는 것으로 보인다 —
                     실제로 서류·면접이 두 통으로 갈려 있던 동안 같은 사람이 두 번 받았다. */}
-                <p className="text-[12px] text-ink-500">{STAGE_DESC[stage]}</p>
+                <p className="text-[13px] text-ink-500">{STAGE_DESC[stage]}</p>
                 {statusLoading ? (
                   <Skeleton className="mt-1 h-3.5 w-24" />
                 ) : (
-                  <p className="mt-0.5 text-[12px] tabular-nums text-ink-500">
+                  <p className="text-[13px] tabular-nums text-ink-500">
                     보냄 {row.sent} · 대기 {row.queued}
                     {row.failed > 0 && <span className="ml-1 font-semibold text-coral-600">· 실패 {row.failed}</span>}
                   </p>
                 )}
               </div>
               {locked ? (
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-ink-500">
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-cream-50 px-2.5 py-1.5 text-[13px] font-medium text-ink-500">
                   <Icon name="lock" size={13} />
                   {SWITCH_NAME[stage === 'final' ? 'resultPublic' : 'schedulePublic']}를 먼저 켜 주세요
                 </span>
@@ -210,7 +210,7 @@ export function ResultMailCard({
             )}
           </ul>
           {preview.stage === 'interview' && preview.toQueue === 0 && (
-            <p className="text-[12px] text-ink-700">
+            <p className="text-[13px] leading-relaxed text-ink-700">
               서류 결과 안내를 보낸 뒤로 <strong>면접 일시·장소가 바뀐 사람이 없어요.</strong> 보낼 안내가 없으니
               그대로 두시면 돼요.
             </p>
@@ -228,7 +228,7 @@ export function ResultMailCard({
 
       {message && <StatusMessage text={message} />}
 
-      <p className="text-[11px] text-ink-500">
+      <p className="max-w-3xl text-[13px] leading-relaxed text-ink-500">
         한 번에 다 나가지 않고 <strong>몇 분에 걸쳐 조금씩</strong> 나갑니다(메일 서버가 도배로 보지 않게).
         하루 한도를 넘기면 남은 것은 <strong>다음 날 이어서</strong> 나가니 그대로 두시면 됩니다.
         같은 사람에게 같은 안내가 두 번 가지는 않습니다.

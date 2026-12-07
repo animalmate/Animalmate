@@ -9,7 +9,19 @@ import { AutoGrowTextarea } from '@/components/auto-grow-textarea';
 import { Modal } from '@/components/modal';
 import { RecruitNav } from '@/components/recruit-nav';
 import { Toast } from '@/components/toast';
-import { Button, Card, DangerButton, Field, Input, SecondaryButton, Select, StatusMessage, Textarea } from '@/components/ui';
+import {
+  Button,
+  Card,
+  DangerButton,
+  EmptyState,
+  Field,
+  Input,
+  SecondaryButton,
+  StatusMessage,
+  Textarea,
+  ToolbarButton,
+  ToolbarSelect,
+} from '@/components/ui';
 import { DEFAULT_APPLY_FORM, resolveApplyForm, type ApplyFormConfig } from '@/recruit/apply-form';
 import { parseCohortDeleteFailure } from '@/recruit/cohort-delete-rules';
 import { coercePublicSwitches, isScheduleSwitchLocked } from '@/recruit/public-switch-rules';
@@ -50,6 +62,9 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
   const [cohortsLoading, setCohortsLoading] = useState(true);
   const [selectedCohortId, setSelectedCohortId] = useState('');
   const [newCohortLabel, setNewCohortLabel] = useState('');
+  // 새 기수는 학기에 한 번 만든다 — 늘 펼쳐 둔 입력칸 대신 팝업에서 받는다.
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState('');
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [cohortError, setCohortError] = useState('');
   const [deleteError, setDeleteError] = useState('');
@@ -79,11 +94,11 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
   const [closeError, setCloseError] = useState('');
   const [switchNotice, setSwitchNotice] = useState('');
   const [toast, setToast] = useState('');
-  // 저장하지 않은 변경사항을 잃을 수 있는 동작(기수 전환·되돌리기·새 기수 생성) 전 확인 모달
+  // 저장하지 않은 변경사항을 잃을 수 있는 동작(기수 전환·되돌리기) 전 확인 모달.
+  // 새 기수 생성은 자기 팝업 안에서 같은 경고를 보여 준다.
   const [discardAction, setDiscardAction] = useState<
     | { kind: 'switch'; cohortId: string; label: string }
     | { kind: 'revert' }
-    | { kind: 'create' }
     | null
   >(null);
 
@@ -94,12 +109,20 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
   const loadSeqRef = useRef(0);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  // 새로고침해도 보고 있던 탭을 유지하도록 URL 해시(#notice 등)를 읽고 맞춘다.
+  // 보고 있는 탭은 URL 해시(#notice 등)와 맞춘다. 처음 열 때만 읽으면 새로고침은 되지만,
+  // 주소창에서 해시만 고치거나 같은 화면의 #링크·뒤로 가기로 해시가 바뀔 때 탭이 따라오지 않는다.
   useEffect(() => {
-    const hash = window.location.hash.replace(/^#/, '') as TabKey;
-    if (TABS.some((t) => t.key === hash)) {
-      setActiveTab(hash);
-    }
+    const syncFromHash = () => {
+      const hash = window.location.hash.replace(/^#/, '') as TabKey;
+      if (TABS.some((t) => t.key === hash)) setActiveTab(hash);
+    };
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    window.addEventListener('popstate', syncFromHash);
+    return () => {
+      window.removeEventListener('hashchange', syncFromHash);
+      window.removeEventListener('popstate', syncFromHash);
+    };
   }, []);
 
   const selectTab = (key: TabKey) => {
@@ -298,17 +321,26 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
     applySwitchCohort(nextId);
   };
 
-  const handleCreateCohort = async (bypassDirtyCheck = false) => {
+  const openCreateModal = () => {
+    setNewCohortLabel('');
+    setCreateError('');
+    setCreateOpen(true);
+  };
+
+  const closeCreateModal = () => {
+    if (saving) return;
+    setCreateOpen(false);
+    setCreateError('');
+  };
+
+  // 저장하지 않은 변경사항이 있으면 팝업이 경고를 띄우고 버튼이 "버리고 만들기"가 된다 — 그래서 여기서는 묻지 않는다.
+  const handleCreateCohort = async () => {
     if (!newCohortLabel.trim()) {
-      setCohortError('❌ 생성할 기수 이름을 입력해 주세요 (예: 33기).');
-      return;
-    }
-    if (!bypassDirtyCheck && isDirty) {
-      setDiscardAction({ kind: 'create' });
+      setCreateError('❌ 기수 이름을 입력해 주세요 (예: 34기).');
       return;
     }
     setSaving(true);
-    setCohortError('');
+    setCreateError('');
     setSaveError('');
     try {
       const res = await fetch('/api/recruit/cohorts', {
@@ -319,15 +351,17 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.cohort) {
         setNewCohortLabel('');
+        setCreateOpen(false);
+        setCohortError('');
         setSelectedCohortId(data.cohort.id);
         await fetchCohorts(data.cohort.id);
         setToast(`모집 기수 [${data.cohort.label}]를 만들고 선택했어요.`);
       } else {
-        setCohortError(`❌ 기수 생성 실패 (${res.status}): ${data.message || data.error || '오류가 발생했어요.'}`);
+        setCreateError(`❌ 기수 생성 실패 (${res.status}): ${data.message || data.error || '오류가 발생했어요.'}`);
       }
     } catch (err: unknown) {
       const detail = err instanceof Error && err.message ? err.message : '서버 응답을 불러올 수 없어요.';
-      setCohortError(`❌ 통신 오류: ${detail}`);
+      setCreateError(`❌ 통신 오류: ${detail}`);
     } finally {
       setSaving(false);
     }
@@ -594,119 +628,112 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
 
   return (
     <div className="space-y-5 pb-8">
-      {/* 상단 제목 + 공개 공고 바로가기 */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-[22px] font-bold text-ink-900">0. 모집 공고 및 안내 설정 (회장단·홍보팀)</h1>
-            <HelpButton screen="recruit-notice" />
-          </div>
-          <p className="mt-1 text-sm text-ink-500">
-            {canManage
-              ? '기수 생성/삭제, 공개 공고·포스터, 지원서 양식, 마감·공개 스위치와 합격자 안내를 관리해요.'
-              : '기수 생성, 공개 공고·포스터·지원서 양식, 마감·공개 스위치, 합격자 안내까지 맡아요. 기수 삭제만 회장단이 해요.'}
-          </p>
+      {/* 상단 제목 — 공개 공고 페이지로 가는 링크는 아래 기수 바의 `공고 보기` 다. */}
+      <div>
+        <div className="flex items-center gap-2">
+          <h1 className="text-[22px] font-bold text-ink-900">0. 모집 공고 및 안내 설정 (회장단·홍보팀)</h1>
+          <HelpButton screen="recruit-notice" />
         </div>
-
-        <a
-          href="/recruit/notice"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-tap items-center gap-2 rounded-xl border-2 border-blue-500 bg-blue-50 px-5 py-3 text-sm font-bold text-blue-700 no-underline shadow-card transition-colors hover:border-blue-600 hover:bg-blue-100 hover:no-underline"
-        >
-          <span>공개 공고 페이지 바로가기</span>
-          <Icon name="external" size={16} className="shrink-0" />
-        </a>
+        <p className="mt-1 text-sm leading-relaxed text-ink-500">
+          {canManage
+            ? '기수 생성/삭제, 공개 공고·포스터, 지원서 양식, 마감·공개 스위치와 합격자 안내를 관리해요.'
+            : '기수 생성, 공개 공고·포스터·지원서 양식, 마감·공개 스위치, 합격자 안내까지 맡아요. 기수 삭제만 회장단이 해요.'}
+        </p>
       </div>
 
       {/* 이 화면까지 온 사람은 게이트를 통과했으므로 0단계는 항상 열려 있다. */}
       <RecruitNav role={role} canEditNotice />
 
-      {/* 항상 보이는 기수 선택 + 상태 요약 + 기수 생성/삭제 바 */}
-      <Card className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 pb-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-bold text-ink-900">모집 기수</h2>
+      {/* 기수 바 — 이 화면에서 가장 자주 확인하는 것은 "지금 어느 기수를 편집 중인가"다.
+          무게는 쓰는 횟수 순서로 둔다: 기수 고르기 > 상태 > 새 기수(학기에 한 번).
+          되돌릴 수 없는 기수 삭제는 여기 두지 않고 '상태 · 공개 · 메일' 탭 맨 아래에 둔다. */}
+      {!cohortsLoading && cohorts.length === 0 ? (
+        <div className="space-y-2">
+          <EmptyState
+            icon="calendar"
+            title="아직 모집 기수가 없어요"
+            description="첫 기수를 만들면 공고·지원서·면접 안내를 여기서 채울 수 있어요."
+            action={
+              <Button type="button" onClick={openCreateModal}>
+                <Icon name="plus" size={16} />
+                첫 모집 기수 만들기
+              </Button>
+            }
+          />
+          <StatusMessage text={cohortError} />
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-ink-200 bg-white px-3 py-2.5 shadow-card">
+            <ToolbarSelect
+              label="기수"
+              loading={cohortsLoading}
+              disabled={saving}
+              value={selectedCohortId}
+              onChange={(e) => requestSwitchCohort(e.target.value)}
+              className="min-w-[7rem] text-[14px] font-semibold"
+            >
+              {cohorts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </ToolbarSelect>
+
+            <a
+              href="/recruit/notice"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="지원자가 보는 공개 모집 공고 페이지를 새 탭에서 열어요"
+              className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap rounded-xl border-[1.5px] border-blue-300 bg-white px-3 text-[13px] font-semibold text-blue-700 no-underline transition-colors hover:border-blue-400 hover:bg-blue-50 hover:no-underline"
+            >
+              공고 보기
+              <Icon name="external" size={14} className="shrink-0" />
+            </a>
+
             {selectedCohortId && settingsReady ? (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="선택한 기수의 상태">
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-bold ${
                     isClosed ? 'bg-coral-100 text-coral-700' : 'bg-success-100 text-success-700'
                   }`}
                 >
                   <i className="h-1.5 w-1.5 rounded-full bg-current" />
                   {isClosed ? '모집 마감' : '모집 중'}
                 </span>
-                {schedulePublic ? (
-                  <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
-                    면접 공개 ON
-                  </span>
-                ) : null}
-                {resultPublic ? (
-                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
-                    최종 결과 공개 ON
-                  </span>
-                ) : null}
+                <span
+                  className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${
+                    schedulePublic ? 'bg-blue-50 text-blue-700' : 'bg-ink-100 text-ink-700'
+                  }`}
+                >
+                  {schedulePublic ? '면접 일정 발표됨' : '면접 일정 미발표'}
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${
+                    resultPublic ? 'bg-amber-100 text-amber-700' : 'bg-ink-100 text-ink-700'
+                  }`}
+                >
+                  {resultPublic ? '최종 결과 발표됨' : '최종 결과 미발표'}
+                </span>
               </div>
+            ) : settingsLoading ? (
+              <span className="text-[13px] font-medium text-ink-500">기수 설정 불러오는 중…</span>
             ) : null}
+
+            <ToolbarButton type="button" disabled={saving || cohortsLoading} onClick={openCreateModal} className="ml-auto">
+              <Icon name="plus" size={15} />새 기수
+            </ToolbarButton>
           </div>
-          {settingsLoading ? <span className="text-xs font-medium text-ink-500">기수 설정 불러오는 중…</span> : null}
+          <StatusMessage text={cohortError} />
         </div>
-
-        <div className="flex flex-wrap items-end gap-4">
-          <div className="min-w-[200px] flex-1">
-            <Field label="현재 선택된 모집 기수">
-              <Select
-                loading={cohortsLoading}
-                disabled={saving}
-                value={selectedCohortId}
-                onChange={(e) => requestSwitchCohort(e.target.value)}
-              >
-                {cohorts.length > 0 ? (
-                  cohorts.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.label}
-                    </option>
-                  ))
-                ) : (
-                  <option value="">등록된 모집 기수가 없어요 (오른쪽에서 새 기수를 만들어 주세요)</option>
-                )}
-              </Select>
-            </Field>
-          </div>
-
-          <div className="flex min-w-0 flex-1 flex-wrap items-end gap-2 sm:min-w-[280px]">
-            <div className="min-w-[160px] flex-1">
-              <Field label="새 신입 기수 생성">
-                <Input
-                  type="text"
-                  placeholder="예: 33기 (또는 34기)"
-                  value={newCohortLabel}
-                  onChange={(e) => setNewCohortLabel(e.target.value)}
-                />
-              </Field>
-            </div>
-            <Button type="button" disabled={saving} onClick={() => void handleCreateCohort()} className="whitespace-nowrap">
-              <Icon name="plus" size={16} />
-              기수 생성
-            </Button>
-            {canManage && selectedCohortId ? (
-              <DangerButton type="button" disabled={saving} onClick={openDeleteModal} className="whitespace-nowrap">
-                기수 삭제
-              </DangerButton>
-            ) : null}
-          </div>
-        </div>
-
-        <StatusMessage text={cohortError} />
-      </Card>
+      )}
 
       {/* 섹션 탭 바 — 길게 세로로 쌓이던 설정을 작업 단위 4개 탭으로 분리.
-          선택 탭은 채우기 없이 단색 하늘색(blue-300) 두꺼운 테두리만 둘러 깔끔하게 구분한다. */}
+          옅은 트랙 위에 고른 탭만 흰 바탕으로 띄운다(번개 게시판의 범위 탭과 같은 모양). */}
       <div
         role="tablist"
         aria-label="공고 설정 섹션"
-        className="flex flex-wrap gap-1.5 rounded-2xl border border-ink-200 bg-white p-1.5 shadow-card"
+        className="flex flex-wrap gap-1 rounded-2xl bg-cream-100 p-1.5"
       >
         {TABS.map((t, idx) => {
           const active = activeTab === t.key;
@@ -736,16 +763,20 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
                   tabRefs.current[nextIdx]?.focus();
                 }
               }}
-              className={`inline-flex min-h-tap flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl border-[3px] px-3.5 text-[13px] transition-colors sm:text-sm ${
+              className={`inline-flex min-h-tap flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 text-[13px] transition-all sm:text-sm ${
                 active
-                  ? 'border-blue-300 bg-white font-bold text-ink-900'
-                  : 'border-transparent font-semibold text-ink-500 hover:bg-cream-50 hover:text-ink-900'
+                  ? 'bg-white font-bold text-ink-900 shadow-card'
+                  : 'font-semibold text-ink-500 hover:bg-white/60 hover:text-ink-900'
               }`}
             >
               <Icon name={t.icon} size={15} className={active ? 'text-blue-500' : ''} />
               <span>{t.label}</span>
               {t.key === 'notice' && noticeImages.length > 0 ? (
-                <span className="rounded-full bg-cream-100 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-ink-700">
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-ink-700 ${
+                    active ? 'bg-cream-100' : 'bg-white'
+                  }`}
+                >
                   {noticeImages.length}
                 </span>
               ) : null}
@@ -758,7 +789,7 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
       {activeTab === 'status' ? (
         <div role="tabpanel" id="notice-panel-status" aria-labelledby="notice-tab-status" className="space-y-5">
           {/* 모집 마감 스위치 바 */}
-          <Card className="space-y-3 bg-gradient-to-r from-cream-50 to-blue-50/40">
+          <Card className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <span
@@ -780,24 +811,27 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
                       {settingsLoading ? '불러오는 중…' : isClosed ? '모집 중단 / 마감됨' : '모집 진행 중 (지원 가능)'}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-ink-500">
+                  <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-ink-500">
                     모집 중단 스위치를 켜면 지원서 작성 페이지 버튼이 즉시 비활성화되고 마감 팝업이 노출돼요.
                   </p>
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={saving || !settingsReady}
-                onClick={handleToggleClosed}
-                className={`inline-flex h-control min-h-tap items-center justify-center rounded-xl px-5 text-sm font-semibold text-white shadow-card transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                  isClosed
-                    ? 'bg-success hover:bg-success-700 active:bg-success-700'
-                    : 'bg-coral-600 hover:bg-coral-700 active:bg-coral-700'
-                }`}
-              >
-                {saving ? '상태 변경 중…' : isClosed ? '모집 재개하기 (지원서 열기)' : '모집 중단하기 (지원 마감)'}
-              </button>
+              {/* 재개는 앱의 기본 버튼, 중단은 위험 버튼 — 상태 색(빨강·초록)은 왼쪽 표시에만 쓴다. */}
+              {isClosed ? (
+                <Button type="button" disabled={saving || !settingsReady} onClick={handleToggleClosed}>
+                  {saving ? '상태 변경 중…' : '모집 재개하기 (지원서 열기)'}
+                </Button>
+              ) : (
+                <DangerButton
+                  type="button"
+                  disabled={saving || !settingsReady}
+                  onClick={handleToggleClosed}
+                  className="h-control px-5 text-sm"
+                >
+                  {saving ? '상태 변경 중…' : '모집 중단하기 (지원 마감)'}
+                </DangerButton>
+              )}
             </div>
 
             <StatusMessage text={closeError} />
@@ -807,7 +841,7 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
           <Card className="space-y-3">
             <div>
               <h2 className="text-base font-bold text-ink-900">지원자 공개 설정</h2>
-              <p className="mt-1 text-xs text-ink-500">
+              <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-ink-500">
                 켜면 지원자가 <strong>/recruit</strong> 조회에서 바로 볼 수 있어요. 끄면 결과를 알 수 없어요.
               </p>
             </div>
@@ -862,6 +896,24 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
               resultPublic={resultPublic}
             />
           ) : null}
+
+          {/* 되돌릴 수 없는 작업 — 매일 쓰는 기수 바에서 떼어 이 탭 맨 아래에 둔다(6번 화면의 데이터 파기와 같은 자리). */}
+          {canManage && selectedCohort ? (
+            <Card className="border-coral-300/70 bg-coral-50/30">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-base font-bold text-coral-700">기수 삭제</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-700">
+                    [{selectedCohort.label}] 기수의 공고·포스터·면접 슬롯·대기실 배정 설정을 지워요.{' '}
+                    <strong>되돌릴 수 없어요.</strong> 지원자가 남아 있으면 먼저 6. 최종 결정에서 데이터를 파기해야 해요.
+                  </p>
+                </div>
+                <DangerButton type="button" disabled={saving} onClick={openDeleteModal} className="whitespace-nowrap">
+                  기수 삭제
+                </DangerButton>
+              </div>
+            </Card>
+          ) : null}
         </div>
       ) : null}
 
@@ -871,7 +923,7 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
         <Card className={`space-y-6 transition-opacity ${settingsLoading ? 'opacity-60' : ''}`}>
           <div className="border-b border-ink-100 pb-3">
             <h2 className="text-base font-bold text-ink-900">공개 모집 공고 내용 및 포스터 이미지</h2>
-            <p className="mt-1 text-xs text-ink-500">
+            <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-ink-500">
               공개 공고 페이지(<strong>/recruit/notice</strong>)에 그대로 노출되는 본문과 포스터예요.
             </p>
           </div>
@@ -951,7 +1003,7 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
         <Card className={`space-y-4 transition-opacity ${settingsLoading ? 'opacity-60' : ''}`}>
           <div className="border-b border-ink-100 pb-3">
             <h2 className="text-base font-bold text-ink-900">지원서 양식 설정</h2>
-            <p className="mt-1 text-xs text-ink-500">
+            <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-ink-500">
               공개 지원서(<strong>/recruit/apply</strong>)의 문항 문구·안내·선택지·필수 여부를 편집해요.
             </p>
           </div>
@@ -971,7 +1023,7 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
           <Card className="space-y-5">
             <div className="border-b border-ink-100 pb-3">
               <h2 className="text-base font-bold text-ink-900">면접 운영 프리셋</h2>
-              <p className="mt-1 text-xs text-ink-500">
+              <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-ink-500">
                 3번 면접 배정 화면에서 선택하는 면접 장소와 대기실 업무 목록이에요.
               </p>
             </div>
@@ -1008,7 +1060,7 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
           <Card className="space-y-4">
             <div className="border-b border-ink-100 pb-3">
               <h2 className="text-base font-bold text-ink-900">서류 합격자 면접 안내</h2>
-              <p className="mt-1 text-xs text-ink-500">
+              <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-ink-500">
                 <strong>면접 일정/링크 지원자 공개</strong>를 켜면 서류 합격자에게 보이는 문구예요.
                 면접 일시·장소·링크는 면접 배정 화면의 값이 자동으로 함께 표시돼요.
               </p>
@@ -1135,13 +1187,7 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
       {/* 저장하지 않은 변경사항 이탈/되돌리기 확인 모달 */}
       {discardAction ? (
         <Modal
-          title={
-            discardAction.kind === 'revert'
-              ? '변경사항을 모두 되돌릴까요?'
-              : discardAction.kind === 'switch'
-                ? '저장하지 않은 변경사항이 있어요'
-                : '새 기수를 만들면 편집 중인 내용이 사라져요'
-          }
+          title={discardAction.kind === 'revert' ? '변경사항을 모두 되돌릴까요?' : '저장하지 않은 변경사항이 있어요'}
           onClose={() => setDiscardAction(null)}
           footer={
             <div className="flex justify-end gap-2">
@@ -1158,18 +1204,12 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
                     void fetchNoticeSettings().then((ok) => {
                       if (ok) setToast('저장된 설정으로 되돌렸어요.');
                     });
-                  } else if (action.kind === 'switch') {
+                  } else {
                     applySwitchCohort(action.cohortId);
-                  } else if (action.kind === 'create') {
-                    void handleCreateCohort(true);
                   }
                 }}
               >
-                {discardAction.kind === 'revert'
-                  ? '변경사항 버리고 되돌리기'
-                  : discardAction.kind === 'switch'
-                    ? `버리고 [${discardAction.label}]로 이동`
-                    : '버리고 새 기수 생성'}
+                {discardAction.kind === 'revert' ? '변경사항 버리고 되돌리기' : `버리고 [${discardAction.label}]로 이동`}
               </DangerButton>
             </div>
           }
@@ -1177,10 +1217,59 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
           <p className="text-sm leading-relaxed text-ink-700">
             {discardAction.kind === 'revert'
               ? '공고·포스터, 지원서 양식, 면접·합격 안내 탭에서 수정한 저장 전 내용이 모두 원래 상태로 돌아가요.'
-              : discardAction.kind === 'switch'
-                ? `현재 기수(${selectedCohort?.label ?? ''})에서 저장하지 않은 변경사항이 사라지고 [${discardAction.label}] 설정을 불러와요.`
-                : `현재 기수(${selectedCohort?.label ?? ''})에서 저장하지 않은 변경사항이 사라지고 새로 만든 기수로 전환돼요.`}
+              : `현재 기수(${selectedCohort?.label ?? ''})에서 저장하지 않은 변경사항이 사라지고 [${discardAction.label}] 설정을 불러와요.`}
           </p>
+        </Modal>
+      ) : null}
+
+      {/* 새 기수 만들기 — 저장하지 않은 변경사항이 있으면 여기서 함께 알리고, 버튼이 "버리고 만들기"가 된다. */}
+      {createOpen ? (
+        <Modal
+          title="새 모집 기수 만들기"
+          onClose={closeCreateModal}
+          footer={
+            <div className="flex justify-end gap-2">
+              <SecondaryButton type="button" disabled={saving} onClick={closeCreateModal}>
+                취소
+              </SecondaryButton>
+              {isDirty ? (
+                <DangerButton type="submit" form="create-cohort-form" disabled={saving || !newCohortLabel.trim()}>
+                  {saving ? '만드는 중…' : '변경사항 버리고 만들기'}
+                </DangerButton>
+              ) : (
+                <Button type="submit" form="create-cohort-form" disabled={saving || !newCohortLabel.trim()}>
+                  {saving ? '만드는 중…' : '만들기'}
+                </Button>
+              )}
+            </div>
+          }
+        >
+          <form
+            id="create-cohort-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleCreateCohort();
+            }}
+            className="space-y-3"
+          >
+            <Field label="기수 이름" required hint="만들면 바로 이 기수로 바뀌고, 공고·지원서·안내를 새로 채울 수 있어요.">
+              <Input
+                data-autofocus
+                value={newCohortLabel}
+                onChange={(e) => setNewCohortLabel(e.target.value)}
+                placeholder="예: 34기"
+                maxLength={100}
+                autoComplete="off"
+              />
+            </Field>
+            {isDirty ? (
+              <StatusMessage
+                tone="warning"
+                text={`지금 기수(${selectedCohort?.label ?? ''})에 저장하지 않은 변경사항이 있어요. 새 기수를 만들면 사라져요.`}
+              />
+            ) : null}
+            <StatusMessage text={createError} />
+          </form>
         </Modal>
       ) : null}
 

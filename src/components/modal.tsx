@@ -95,8 +95,12 @@ export function Modal({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    // 첫 초점은 팝업 안으로. 내용에 초점 받을 게 없으면 패널 자체가 받는다(tabIndex={-1}).
-    const firstInside = panelRef.current?.querySelector<HTMLElement>(FOCUSABLE);
+    // 첫 초점은 팝업 안으로. 입력이 주인공인 팝업은 그 칸에 `data-autofocus` 를 달아 열자마자 칠 수 있게 한다
+    // (바깥에서 focus() 를 부르면 개발 모드 StrictMode 가 이 effect 를 다시 돌려 닫기 버튼으로 되돌린다).
+    // 내용에 초점 받을 게 없으면 패널 자체가 받는다(tabIndex={-1}).
+    const firstInside =
+      panelRef.current?.querySelector<HTMLElement>('[data-autofocus]') ??
+      panelRef.current?.querySelector<HTMLElement>(FOCUSABLE);
     (firstInside ?? panelRef.current)?.focus();
 
     return () => {
