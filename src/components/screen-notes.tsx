@@ -5,6 +5,7 @@ import { Icon } from './icon';
 import { AutoGrowTextarea } from './auto-grow-textarea';
 import { Skeleton } from './ui';
 import { buildNoteKey, ALL_TEAMS } from '@/recruit/note-keys';
+import { mergeNoteOnConflict } from '@/recruit/note-merge';
 
 interface ScreenNotesProps {
   /** 화면 구분자. 'doc' | 'interview-assign' | 'interview-console' */
@@ -27,6 +28,10 @@ export function ScreenNotes({ screen, cohortId, team = ALL_TEAMS, title = '운�
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
+  // 내가 불러온 판. 저장할 때 함께 보내, 그 뒤로 다른 운영진이 저장했으면 서버가 덮어쓰지 않고 돌려보낸다.
+  // content 는 충돌 때 '내가 무엇을 고쳤는지' 가려내는 기준이다(note-merge).
+  const [base, setBase] = useState<{ updatedAt: string | null; content: string }>({ updatedAt: null, content: '' });
+  const [notice, setNotice] = useState('');
   const panelId = useId();
 
   const contextKey = cohortId ? buildNoteKey(cohortId, screen, team) : '';
@@ -40,12 +45,15 @@ export function ScreenNotes({ screen, cohortId, team = ALL_TEAMS, title = '운�
     setContent('');
     setLastSaved(null);
     setError('');
+    setNotice('');
+    setBase({ updatedAt: null, content: '' });
     fetch(`/api/recruit/notes?contextKey=${encodeURIComponent(contextKey)}`)
       .then((res) => res.json())
       .then((data) => {
         if (cancelled) return;
         setContent(data.note?.content ?? '');
         setLastSaved(data.note?.updatedAt ? new Date(data.note.updatedAt) : null);
+        setBase({ updatedAt: data.note?.updatedAt ?? null, content: data.note?.content ?? '' });
       })
       .catch(() => {
         if (!cancelled) setError('메모지를 불러오지 못했습니다.');
@@ -63,17 +71,32 @@ export function ScreenNotes({ screen, cohortId, team = ALL_TEAMS, title = '운�
     if (!contextKey) return;
     setSaving(true);
     setError('');
+    setNotice('');
     try {
       const res = await fetch('/api/recruit/notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contextKey, content }),
+        body: JSON.stringify({ contextKey, content, baseUpdatedAt: base.updatedAt }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setLastSaved(new Date());
+        setLastSaved(data.note?.updatedAt ? new Date(data.note.updatedAt) : new Date());
+        setBase({ updatedAt: data.note?.updatedAt ?? null, content: data.note?.content ?? content });
+      } else if (res.status === 409 && data.error === 'conflict') {
+        // 내가 불러온 뒤 다른 운영진이 먼저 저장했다. 덮어쓰지 않고 두 글을 합쳐 보여 준다 —
+        // 누구의 글도 버리지 않는다. 합친 글은 사람이 확인하고 다시 저장한다(새 판 기준).
+        const theirs: string = data.note?.content ?? '';
+        const merged = mergeNoteOnConflict(base.content, content, theirs);
+        setContent(merged);
+        setBase({ updatedAt: data.note?.updatedAt ?? null, content: theirs });
+        setLastSaved(data.note?.updatedAt ? new Date(data.note.updatedAt) : null);
+        setNotice(
+          merged === theirs
+            ? '다른 운영진이 먼저 저장한 최신 내용을 불러왔어요.'
+            : '다른 운영진이 먼저 저장했어요. 두 사람의 글을 합쳐 두었으니 확인하고 다시 저장해 주세요.'
+        );
       } else {
         // 저장 실패를 삼키면 적어둔 내용이 사라진 걸 나중에야 안다.
-        const data = await res.json().catch(() => ({}));
         setError(`저장하지 못했습니다. ${data.message || data.error || ''}`.trim());
       }
     } catch {
@@ -150,6 +173,11 @@ export function ScreenNotes({ screen, cohortId, team = ALL_TEAMS, title = '운�
             {saving ? '저장 중…' : '메모 저장'}
           </button>
         </div>
+        {notice && (
+          <p className="rounded-lg bg-amber-100 px-3 py-2 text-[13px] font-semibold text-amber-700" role="status">
+            {notice}
+          </p>
+        )}
         {error && (
           <p className="text-[13px] text-error" role="alert">
             {error}

@@ -2,7 +2,22 @@
 import { db } from '../db/client';
 import { recruitApplicants, recruitCohorts, recruitScores } from '../db/schema';
 import { eq, and, inArray, asc, sql } from 'drizzle-orm';
-import { attendanceRevertTarget, RecruitStatus } from './status';
+import {
+  attendanceAlreadySet,
+  attendanceRevertTarget,
+  canMarkAttendance,
+  canTransition,
+  RecruitStatus,
+} from './status';
+
+/** 출결을 바꾸려던 사이 다른 사람이 지원자 상태를 바꿔, 지금은 그 출결을 기록할 수 없을 때. */
+export class AttendanceConflictError extends Error {
+  readonly status = 409;
+  constructor() {
+    super('그사이 다른 운영진이 이 지원자의 상태를 바꿨어요. 화면을 새로 고친 뒤 다시 확인해 주세요.');
+    this.name = 'AttendanceConflictError';
+  }
+}
 import { normalizeMoveTeam, type ReviewMark } from './review-marks';
 import { shortTeamName } from './team-name';
 import { normalizeEmail } from '../lib/email';
@@ -510,9 +525,16 @@ export async function submitApplicant(input: ApplicantSubmission): Promise<Submi
  * 되돌리기의 도착지는 고정값이 아니라 **면접 점수 개수에서 다시 계산**한다
  * (`attendanceRevertTarget` — 왜 그래야 하는지는 그 함수 주석에 있다).
  *
- * 세는 것과 쓰는 것을 **같은 트랜잭션**에 둔다: 면접 콘솔은 여러 면접관이 동시에 여는 화면이라,
- * 세고 나서 쓰는 사이에 옆 면접관이 점수를 저장하면 방금 들어온 점수를 못 본 채 '서류 합격'으로
- * 덮어쓴다(`recordScore` 가 상태 전이를 같은 트랜잭션에서 하는 것과 같은 이유).
+ * **지원자 행을 잠그고** 센다. 면접 콘솔은 여러 면접관이 동시에 여는 화면이라, 세고 나서 쓰는 사이에
+ * 옆 면접관이 점수를 저장하면 방금 들어온 점수를 못 본 채 '서류 합격'으로 덮어쓴다. 같은 트랜잭션에
+ * 두는 것만으로는 막히지 않는다(READ COMMITTED 라 남의 커밋이 사이에 끼어든다). 점수 저장·삭제
+ * (`recordScore`·`deleteScore`)가 같은 행을 잠그므로, 잠그면 셋이 한 줄로 선다.
+ *
+ * 잠근 뒤 **출결을 바꿀 수 있는 상태인지 다시 판정한다.** 라우트가 미리 본 상태는 잠그기 전의 것이라,
+ * 그새 다른 면접관이 같은 버튼을 눌렀거나 회장단이 최종 확정했을 수 있다. 확정된 합격을 불참이
+ * 덮어쓰면 결과가 소리 없이 뒤집힌다.
+ *  - 이미 원하는 상태면(둘이 같이 '불참'을 눌렀다) 바꾸지 않고 그대로 돌려준다 — 오류가 아니다.
+ *  - 바꿀 수 없는 상태가 됐으면 AttendanceConflictError.
  */
 export async function setAttendance(
   applicantId: string,
@@ -522,8 +544,15 @@ export async function setAttendance(
     const [app] = await tx
       .select({ status: recruitApplicants.status })
       .from(recruitApplicants)
-      .where(eq(recruitApplicants.id, applicantId));
+      .where(eq(recruitApplicants.id, applicantId))
+      .for('update');
     if (!app) return null;
+
+    const from = app.status as RecruitStatus;
+    if (attendanceAlreadySet(from, noshow)) return { before: from, after: from };
+    if (!canMarkAttendance(from, noshow) || (noshow && !canTransition(from, 'interview_noshow'))) {
+      throw new AttendanceConflictError();
+    }
 
     let next: RecruitStatus;
     if (noshow) {

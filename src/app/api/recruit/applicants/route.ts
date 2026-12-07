@@ -15,9 +15,10 @@ import {
   bulkAssignSlots,
   setAttendance,
   setReviewMark,
+  AttendanceConflictError,
 } from '@/recruit/applicants';
 import { getSlotById, listSlotsByCohort } from '@/recruit/slots';
-import { canTransition, canMarkAttendance, type RecruitStatus } from '@/recruit/status';
+import { canTransition, canMarkAttendance, attendanceAlreadySet, type RecruitStatus } from '@/recruit/status';
 import { normalizeInterviewLink } from '@/recruit/interview-link';
 import { parseReviewMark } from '@/recruit/review-marks';
 import { internalError } from '@/http/errors';
@@ -149,6 +150,11 @@ export async function PATCH(req: Request): Promise<Response> {
       const [target] = await listApplicantsByIds([id], cohortId);
       if (!target) return NextResponse.json({ error: 'not_found' }, { status: 404 });
 
+      // 다른 면접관이 먼저 같은 버튼을 눌렀다 — 원하던 결과가 이미 나 있으니 성공으로 답한다(바꾼 것이 없어 기록도 없다).
+      if (attendanceAlreadySet(target.status as RecruitStatus, body.noshow)) {
+        return NextResponse.json({ status: target.status });
+      }
+
       // ⚠ 여기서 canTransition 만 믿으면 안 된다. 불참 취소의 도착지가 doc_pass 일 수 있어
       // `received → doc_pass`(= 서류 합격 확정, 회장단 권한)가 이 운영진 경로로 열린다.
       // canMarkAttendance 가 출결에 허용된 출발 상태를 따로 못 박는다(2026-07-31 QA).
@@ -173,8 +179,11 @@ export async function PATCH(req: Request): Promise<Response> {
         );
       }
 
+      // 위 판정은 잠그기 전의 상태로 한 것이다. setAttendance 가 행을 잠근 뒤 한 번 더 판정하고,
+      // 그새 바뀌어 기록할 수 없게 됐으면 AttendanceConflictError 를 던진다(아래 catch 에서 409).
       const moved = await setAttendance(target.id, body.noshow);
       if (!moved) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+      if (moved.before === moved.after) return NextResponse.json({ status: moved.after });
       await recordAudit(
         db,
         buildAuditEntry({
@@ -467,6 +476,9 @@ export async function PATCH(req: Request): Promise<Response> {
 
     return NextResponse.json({ error: 'invalid_action' }, { status: 400 });
   } catch (e) {
+    if (e instanceof AttendanceConflictError) {
+      return NextResponse.json({ error: 'conflict', message: e.message }, { status: 409 });
+    }
     return internalError('recruit/applicants PATCH', e);
   }
 }

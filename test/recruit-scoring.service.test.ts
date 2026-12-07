@@ -8,7 +8,8 @@ import { users, recruitCohorts, recruitApplicants, recruitScores, screenNotes, a
 import { recordScore, deleteScore, getScoresForCohort, ScoresLockedError } from '@/recruit/scores';
 import { aggregateScoresByApplicant } from '@/recruit/aggregate';
 import { purgeCohortApplicants, PurgeNotAllowedError } from '@/recruit/purge';
-import { listApplicantsByIds, listApplicantIdsByCohort, setAttendance } from '@/recruit/applicants';
+import { listApplicantsByIds, listApplicantIdsByCohort, setAttendance, AttendanceConflictError } from '@/recruit/applicants';
+import { saveScreenNote, NoteConflictError } from '@/recruit/notes';
 import { buildNoteKey } from '@/recruit/note-keys';
 import { TEST_DATABASE_URL } from './db-url';
 
@@ -250,6 +251,52 @@ suite('모집 채점 — 자동 상태 전이·집계·폐기 (실 DB)', () => {
     expect(await statusOf(id)).toBe('interview_noshow');
     await setAttendance(id, false);
     expect(await statusOf(id)).toBe('doc_pass');
+  });
+
+  // 동시성 — 면접 당일에는 여러 면접관이 같은 지원자를 동시에 누른다. 출결과 채점이 같은 행 잠금으로
+  // 줄을 서지 않으면, 되돌리기가 "점수 0건"을 본 뒤 채점이 끝나고 그 위에 서류 합격을 덮어쓴다.
+  it('불참 되돌리기와 점수 저장이 엇갈려도 점수가 있으면 면접 완료로 끝난다', async () => {
+    for (let i = 0; i < 8; i++) {
+      const id = await makeApplicant(`QA출결경합${i}`, 'doc_pass');
+      await setAttendance(id, true);
+      // 어느 쪽이 먼저 잠그든 결과는 같아야 한다. 늦게 잠근 되돌리기는 "이미 바뀌었다"로 거절될 수 있다.
+      await Promise.allSettled([setAttendance(id, false), recordScore(id, scorers[0]!, 'interview', 8, null)]);
+      expect(await statusOf(id)).toBe('interview_done');
+    }
+  });
+
+  it('두 면접관이 동시에 불참을 눌러도 둘 다 성공으로 끝난다 — 뒤엣사람에게 오류를 띄우지 않는다', async () => {
+    const id = await makeApplicant('QA출결동시불참', 'doc_pass');
+    const results = await Promise.allSettled([setAttendance(id, true), setAttendance(id, true)]);
+    expect(results.every((r) => r.status === 'fulfilled')).toBe(true);
+    expect(await statusOf(id)).toBe('interview_noshow');
+  });
+
+  it('최종 확정된 사람은 출결로 덮어쓰지 못한다 — 행을 잠근 뒤 다시 판정한다', async () => {
+    // 라우트의 사전 판정을 건너뛴 경우(= 판정과 확정이 엇갈린 경우)를 서비스 단독으로 재현한다.
+    const id = await makeApplicant('QA출결확정후', 'final_pass');
+    await expect(setAttendance(id, true)).rejects.toBeInstanceOf(AttendanceConflictError);
+    expect(await statusOf(id)).toBe('final_pass');
+  });
+
+  // 공용 메모지 — 여러 운영진이 같은 글을 고친다. 판(updatedAt)이 실제 DB 에서 밀리초로 맞대어지는지까지 본다.
+  it('공용 메모지는 내가 불러온 뒤 남이 저장했으면 덮어쓰지 않고 지금 글을 돌려준다', async () => {
+    const key = buildNoteKey(cohortId, 'interview-console');
+    const first = await saveScreenNote(key, '가', scorers[0]!, null);
+    const second = await saveScreenNote(key, '가\n나', scorers[1]!, first.updatedAt);
+    expect(second.content).toBe('가\n나');
+
+    // scorers[0] 는 아직 첫 판을 들고 있다 → 거절되고, 지금 글을 돌려받는다.
+    const err = await saveScreenNote(key, '가\n다', scorers[0]!, first.updatedAt).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(NoteConflictError);
+    expect((err as NoteConflictError).current?.content).toBe('가\n나');
+
+    // 돌려받은 새 판으로 다시 쓰면 들어간다.
+    const third = await saveScreenNote(key, '가\n나\n다', scorers[0]!, (err as NoteConflictError).current!.updatedAt);
+    expect(third.content).toBe('가\n나\n다');
+
+    // 메모지가 없던 상태에서 둘이 처음 쓰기를 겹친 경우도 뒤엣것은 거절된다.
+    await expect(saveScreenNote(key, 'x', scorers[1]!, null)).rejects.toBeInstanceOf(NoteConflictError);
   });
 
   // 폐기는 지원자를 전부 지우므로 반드시 마지막에 돈다.

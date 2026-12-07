@@ -111,36 +111,63 @@ export function MembersPanel({ isSysadmin, selfUserId }: { isSysadmin: boolean; 
     };
   }, [members, query]);
 
+  // 운영진 명단은 팀별로 묶는다 — 회장단(시스템관리자 포함)이 맨 앞, 그다음 팀 목록 순서, 팀이 없는 사람은 끝.
+  // 팀 안에서는 팀장단이 먼저, 그다음 가나다순이다.
+  const staffGroups = useMemo(() => {
+    const leaderFirst = (a: Member, b: Member) =>
+      Number(b.teams[0]?.position === 'leader') - Number(a.teams[0]?.position === 'leader') || byName(a, b);
+    const groups: { key: string; title: string; list: Member[] }[] = [];
+    if (buckets.board.length > 0) groups.push({ key: 'board', title: '회장단', list: buckets.board });
+
+    const byTeam = new Map<string, Member[]>();
+    const noTeam: Member[] = [];
+    for (const m of buckets.staff) {
+      const t = m.teams[0];
+      if (!t) {
+        noTeam.push(m);
+        continue;
+      }
+      const list = byTeam.get(t.teamId);
+      if (list) list.push(m);
+      else byTeam.set(t.teamId, [m]);
+    }
+    for (const t of teams) {
+      const list = byTeam.get(t.id);
+      if (!list) continue;
+      groups.push({ key: t.id, title: t.name, list: [...list].sort(leaderFirst) });
+      byTeam.delete(t.id);
+    }
+    // 팀 목록에 없는 팀(방금 지워졌거나 아직 목록을 못 받았다)도 빠뜨리지 않는다.
+    for (const [id, list] of byTeam) {
+      groups.push({ key: id, title: list[0]!.teams[0]!.teamName, list: [...list].sort(leaderFirst) });
+    }
+    if (noTeam.length > 0) groups.push({ key: 'none', title: '팀 미지정', list: noTeam });
+    return groups;
+  }, [buckets, teams]);
+
   const searching = query.trim() !== '';
   const totalMatched = buckets.member.length + buckets.staff.length + buckets.board.length;
+  const emptyText = searching ? '검색 조건에 맞는 회원이 없어요.' : '아직 등록된 회원이 없어요.';
 
-  const section = (title: string, list: Member[]) => (
-    <RoleSection key={title} title={title} count={list.length} forceOpen={searching}>
-      {list.length === 0 ? (
-        <p className="px-1 py-2 text-[13px] text-ink-500">
-          {searching ? '검색 조건에 맞는 회원이 없어요.' : '아직 등록된 회원이 없어요.'}
-        </p>
-      ) : (
-        <ul className="space-y-2">
-          {list.map((m) => (
-            <li key={m.userId}>
-              <MemberCard
-                m={m}
-                teams={teams}
-                isSelf={m.userId === selfUserId}
-                isSysadmin={isSysadmin}
-                onPatch={(b, msg) => patchMember(m.userId, b, msg)}
-                onWithdraw={() => {
-                  setWithdrawTarget(m);
-                  setConfirmName('');
-                  setWithdrawError('');
-                }}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-    </RoleSection>
+  const cards = (list: Member[]) => (
+    <ul className="space-y-2">
+      {list.map((m) => (
+        <li key={m.userId}>
+          <MemberCard
+            m={m}
+            teams={teams}
+            isSelf={m.userId === selfUserId}
+            isSysadmin={isSysadmin}
+            onPatch={(b, msg) => patchMember(m.userId, b, msg)}
+            onWithdraw={() => {
+              setWithdrawTarget(m);
+              setConfirmName('');
+              setWithdrawError('');
+            }}
+          />
+        </li>
+      ))}
+    </ul>
   );
 
   return (
@@ -181,9 +208,27 @@ export function MembersPanel({ isSysadmin, selfUserId }: { isSysadmin: boolean; 
         <CardSkeleton rows={3} label="회원 명단 불러오는 중" />
       ) : (
         <div className="space-y-3">
-          {section('부원', buckets.member)}
-          {section('운영진', buckets.staff)}
-          {section('회장단', buckets.board)}
+          <RoleSection title="부원" count={buckets.member.length} forceOpen={searching}>
+            {buckets.member.length === 0 ? <p className="px-1 py-2 text-[13px] text-ink-500">{emptyText}</p> : cards(buckets.member)}
+          </RoleSection>
+          {/* 회장단도 운영진 명단 안에 둔다 — 팀별로 묶은 맨 앞 묶음이다. */}
+          <RoleSection title="운영진" count={buckets.staff.length + buckets.board.length} forceOpen={searching}>
+            {staffGroups.length === 0 ? (
+              <p className="px-1 py-2 text-[13px] text-ink-500">{emptyText}</p>
+            ) : (
+              <div className="space-y-4">
+                {staffGroups.map((g) => (
+                  <section key={g.key} className="space-y-2" aria-label={`${g.title} ${g.list.length}명`}>
+                    <h3 className="flex items-baseline gap-1.5 border-b border-ink-100 px-1 pb-1.5 text-sm font-bold text-ink-900">
+                      {g.title}
+                      <span className="text-xs font-medium tabular-nums text-ink-500">{g.list.length}명</span>
+                    </h3>
+                    {cards(g.list)}
+                  </section>
+                ))}
+              </div>
+            )}
+          </RoleSection>
         </div>
       )}
 

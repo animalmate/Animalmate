@@ -390,6 +390,16 @@ export function RecruitInterviewAssignPanel({ role }: { role: Role }) {
         await fetchSlotsAndApplicants();
         return;
       }
+      const data = await res.json().catch(() => ({}));
+      // 이 줄에 있던 사람 중 지금은 운영진이 아닌 계정은 서버가 이름만 남겼다(채점 불가). 화면도 그 모습으로 다시 받는다.
+      const keptAsName: string[] = Array.isArray(data.keptAsName) ? data.keptAsName : [];
+      if (keptAsName.length > 0) {
+        setMessage(
+          `ℹ️ ${keptAsName.join(', ')} 님은 지금 운영진이 아니라 시간표에 이름만 남겼어요. 면접 콘솔에서 채점은 못 합니다.`
+        );
+        await fetchSlotsAndApplicants();
+        return;
+      }
       if (slotIds.length > 1) {
         setMessage('');
         setToast(`${slotIds.length}칸에 면접관을 채웠어요.`);

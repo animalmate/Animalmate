@@ -146,24 +146,38 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
   const memoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingMemo = useRef<{ applicantId: string; content: string } | null>(null);
   const memoSeq = useRef(0);
+  // 메모 저장은 **한 번에 하나씩** 보낸다. 동시에 띄우면 요청이 서버에 뒤바뀌어 도착할 수 있고(서버 인스턴스가
+  // 다르면 순서가 보장되지 않는다), 그러면 옛 내용이 새 내용을 덮어써 DB 에 남는다. 앞 저장이 끝나야 다음을 보낸다.
+  const memoChain = useRef<Promise<void>>(Promise.resolve());
+  // 지금 오른쪽에 펴 놓은 지원자. 늦게 도착한 응답이 다른 사람 화면에 앉지 않게 대조한다.
+  const selectedIdRef = useRef<string | null>(null);
+  const [memoLoading, setMemoLoading] = useState(false);
 
   const QUICK_SCORES = ['5.0', '6.0', '6.5', '7.0', '7.5', '8.0', '8.5', '9.0', '9.5', '10.0'];
 
-  const saveMemo = useCallback(async (applicantId: string, content: string) => {
+  const saveMemo = useCallback((applicantId: string, content: string) => {
     const seq = ++memoSeq.current;
     setMemoState('saving');
-    try {
-      const res = await fetch('/api/recruit/memos', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ applicantId, content }),
-      });
-      // 나중에 보낸 요청이 이미 끝났다면 이 응답은 낡은 것이다 — 표시를 되돌리지 않는다.
-      if (seq !== memoSeq.current) return;
-      setMemoState(res.ok ? 'saved' : 'error');
-    } catch {
-      if (seq === memoSeq.current) setMemoState('error');
-    }
+    memoChain.current = memoChain.current.then(async () => {
+      // 한 요청이 멈추면 뒤 저장이 전부 그 뒤에 줄을 선다. 오래 걸리면 끊고 실패로 알린다.
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 15_000);
+      try {
+        const res = await fetch('/api/recruit/memos', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ applicantId, content }),
+          signal: ctl.signal,
+        });
+        // 그 뒤에 또 저장을 걸었다면 표시는 그 저장이 정한다.
+        if (seq === memoSeq.current) setMemoState(res.ok ? 'saved' : 'error');
+      } catch {
+        if (seq === memoSeq.current) setMemoState('error');
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+    return memoChain.current;
   }, []);
 
   /** 대기 중인 메모를 지금 보낸다. 지원자를 바꾸거나 화면을 떠나도 마지막 타자가 사라지지 않게. */
@@ -256,6 +270,7 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
   // (저장 → fetchData → scores 가 새 배열). 그래서 "저장했습니다" 안내가 뜨자마자 지워져
   // 면접관은 저장이 됐는지 알 수 없었고, 메모도 방금 보낸 저장과 경쟁하며 다시 읽혔다.
   useEffect(() => {
+    selectedIdRef.current = selectedApplicantId;
     if (!selectedApplicantId) return;
     flushMemo();
     fetchPersonalMemo(selectedApplicantId);
@@ -265,17 +280,54 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
   // 내 점수·총평 입력칸을 지금 지원자의 저장된 값으로 맞춘다.
   // 예전엔 초기화가 없어서, A 에게 쓴 점수·총평이 그대로 남아 B 의 기록으로 저장될 수 있었다.
   // 이미 내가 채점한 지원자라면 그 값을 되살려, 덮어쓰는 줄 모르고 다시 매기는 일도 막는다.
+  //
+  // **점수 목록이 새로 왔다는 이유만으로는 칸을 건드리지 않는다.** 다른 면접관 점수를 받아 올 때마다
+  // (아래 주기 갱신) 칸을 되돌리면, 쓰고 있던 총평이 저장 전에 지워진다. 지원자가 바뀌었거나
+  // **내 저장값 자체가 바뀌었을 때**(방금 저장·삭제, 다른 기기에서 고침)만 맞춘다.
+  const savedMine = selectedApplicantId
+    ? scores.find(
+        (s) =>
+          s.applicantId === selectedApplicantId &&
+          s.stage === 'interview' &&
+          s.scorerUserId === viewerUserId
+      )
+    : undefined;
+  const savedMyScore = savedMine ? parseFloat(savedMine.score).toFixed(1) : NO_SCORE;
+  const savedMyComment: string = savedMine?.comment ?? '';
   useEffect(() => {
     if (!selectedApplicantId) return;
-    const mine = scores.find(
-      (s) =>
-        s.applicantId === selectedApplicantId &&
-        s.stage === 'interview' &&
-        s.scorerUserId === viewerUserId
-    );
-    setMyScore(mine ? parseFloat(mine.score).toFixed(1) : NO_SCORE);
-    setMyComment(mine?.comment ?? '');
-  }, [selectedApplicantId, viewerUserId, scores]);
+    setMyScore(savedMyScore);
+    setMyComment(savedMyComment);
+  }, [selectedApplicantId, savedMyScore, savedMyComment]);
+
+  // 다른 면접관 점수가 들어오는 길. 내가 저장할 때만 점수를 다시 받으면, 먼저 저장한 면접관은 뒤이어
+  // 들어온 옆 면접관 점수를 화면을 새로 고치기 전까지 못 본다. 고른 지원자 한 명 것만 주기적으로 받는다(가볍다).
+  const scoreWritesInFlight = useRef(0);
+  const scoreWriteSeq = useRef(0);
+  const refreshApplicantScores = useCallback(async (applicantId: string) => {
+    if (scoreWritesInFlight.current > 0) return;
+    const seq = scoreWriteSeq.current;
+    try {
+      const res = await fetch(`/api/recruit/scores?applicantId=${encodeURIComponent(applicantId)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      // 받는 사이 내가 저장·삭제를 시작했다면 이 응답은 그 전 모습일 수 있다. 버린다 —
+      // 저장이 끝나면 refreshScores 가 새 값을 준다(낡은 값을 띄우면 방금 저장한 점수가 사라져 보인다).
+      if (seq !== scoreWriteSeq.current || !Array.isArray(data.scores)) return;
+      setScores((prev) => [...prev.filter((s) => s.applicantId !== applicantId), ...data.scores]);
+    } catch {
+      // 다음 주기에 다시 받는다. 이 갱신은 보기용이라 실패를 띄우지 않는다.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedApplicantId) return;
+    void refreshApplicantScores(selectedApplicantId);
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshApplicantScores(selectedApplicantId);
+    }, 20_000);
+    return () => clearInterval(t);
+  }, [selectedApplicantId, refreshApplicantScores]);
 
   const fetchCohorts = async () => {
     try {
@@ -304,10 +356,25 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
   };
 
   const fetchPersonalMemo = async (applicantId: string) => {
-    const res = await fetch(`/api/recruit/memos?applicantId=${applicantId}`);
-    const data = await res.json();
-    setPersonalMemo(data.memo?.content ?? '');
-    setMemoState('idle');
+    // 칸을 비우고 잠근 채 읽는다. 앞 지원자의 메모가 칸에 남은 채 타자를 치면, 그 글이 통째로
+    // 이 지원자의 메모로 저장된다.
+    setPersonalMemo('');
+    setMemoLoading(true);
+    try {
+      // 방금 보낸 저장이 끝난 뒤에 읽는다 — A→B→A 로 빨리 오가면 저장 전 내용을 읽어 와 그걸 고쳐 쓰게 되고,
+      // 마지막에 쓴 문장이 사라진다.
+      await memoChain.current;
+      const res = await fetch(`/api/recruit/memos?applicantId=${encodeURIComponent(applicantId)}`);
+      const data = await res.json();
+      // 그새 다른 지원자로 넘어갔으면 버린다. 띄우면 남의 메모가 이 지원자 칸에 앉고, 고치는 순간 그대로 저장된다.
+      if (selectedIdRef.current !== applicantId) return;
+      setPersonalMemo(data.memo?.content ?? '');
+      setMemoState('idle');
+    } catch {
+      if (selectedIdRef.current === applicantId) setMemoState('error');
+    } finally {
+      if (selectedIdRef.current === applicantId) setMemoLoading(false);
+    }
   };
 
   const handleMemoChange = (content: string) => {
@@ -328,6 +395,8 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
     const applicantId = selectedApplicantId;
     setSavingScore(true);
     setMessage('');
+    scoreWritesInFlight.current++;
+    scoreWriteSeq.current++;
     try {
       const res = await fetch('/api/recruit/scores', {
         method: 'POST',
@@ -355,6 +424,7 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
         setMessage(`❌ 오류: ${data.message || data.error}`);
       }
     } finally {
+      scoreWritesInFlight.current--;
       setSavingScore(false);
     }
   };
@@ -398,6 +468,8 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
 
     setDeletingScore(true);
     setMessage('');
+    scoreWritesInFlight.current++;
+    scoreWriteSeq.current++;
     try {
       const res = await fetch(
         `/api/recruit/scores?applicantId=${encodeURIComponent(applicantId)}&stage=interview`,
@@ -423,6 +495,7 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
         setMessage(`❌ 오류: ${data.message || data.error}`);
       }
     } finally {
+      scoreWritesInFlight.current--;
       setDeletingScore(false);
     }
   };
@@ -444,6 +517,8 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setAttendanceError(data.message ?? '출결을 저장하지 못했어요. 잠시 후 다시 눌러 주세요.');
+        // 409 = 그사이 다른 운영진이 상태를 바꿨다. 지금 상태를 보여 줘야 다시 누를지 판단할 수 있다.
+        if (res.status === 409) await fetchData();
         return;
       }
       await fetchData(); // 상태 딱지와 왼쪽 목록을 함께 갱신한다.
@@ -1076,7 +1151,8 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
                 </div>
                 <AutoGrowTextarea
                   minRows={4}
-                  placeholder="답변과 태도, 물어볼 것을 적어 두세요. 쓰는 대로 자동 저장됩니다."
+                  placeholder={memoLoading ? '메모를 불러오는 중…' : '답변과 태도, 물어볼 것을 적어 두세요. 쓰는 대로 자동 저장됩니다.'}
+                  disabled={memoLoading}
                   value={personalMemo}
                   onChange={(e) => handleMemoChange(e.target.value)}
                   onBlur={flushMemo}

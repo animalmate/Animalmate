@@ -813,6 +813,8 @@ function InterviewerCell({
   const [draft, setDraft] = useState('');
   const current = refsOf(interviewers);
   const takenIds = interviewers.map((i) => i.userId).filter(Boolean) as string[];
+  // 계정으로 앉아 있지만 지금은 운영진 명단에 없는 사람(부원으로 바뀌었거나 임기가 끝났다). 채점을 못 하니 눈에 띄게 둔다.
+  const staffIds = new Set(staffMembers.map((s) => s.id));
 
   const addName = () => {
     const name = draft.trim();
@@ -824,24 +826,36 @@ function InterviewerCell({
 
   return (
     <div className="flex flex-wrap items-center gap-1 pb-2">
-      {interviewers.map((i, idx) => (
-        <button
-          key={i.userId ?? `name-${i.name}`}
-          type="button"
-          disabled={!canManage}
-          onClick={() => onSet(current.filter((_, x) => x !== idx))}
-          title={i.userId ? '누르면 뺍니다' : '계정 없이 이름만 — 누르면 뺍니다'}
-          className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold transition-colors hover:bg-coral-100 hover:text-coral-700 ${
-            i.userId
-              ? 'bg-blue-100 text-blue-900 disabled:hover:bg-blue-100 disabled:hover:text-blue-900'
-              : // 계정 없는 사람은 옅게 — 이 사람은 콘솔에서 점수를 넣지 못한다는 표시다.
-                'bg-cream-100 text-ink-700 disabled:hover:bg-cream-100 disabled:hover:text-ink-700'
-          }`}
-        >
-          {i.name}
-          {canManage && <Icon name="x" size={10} className="opacity-60" />}
-        </button>
-      ))}
+      {interviewers.map((i, idx) => {
+        const notStaff = !!i.userId && staffMembers.length > 0 && !staffIds.has(i.userId);
+        return (
+          <button
+            key={i.userId ?? `name-${i.name}`}
+            type="button"
+            disabled={!canManage}
+            onClick={() => onSet(current.filter((_, x) => x !== idx))}
+            title={
+              notStaff
+                ? '지금 운영진이 아니라 채점을 못 해요. 이 줄을 고치면 이름만 남습니다 — 누르면 뺍니다'
+                : i.userId
+                  ? '누르면 뺍니다'
+                  : '계정 없이 이름만 — 누르면 뺍니다'
+            }
+            className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold transition-colors hover:bg-coral-100 hover:text-coral-700 ${
+              notStaff
+                ? 'bg-amber-100 text-amber-700 disabled:hover:bg-amber-100 disabled:hover:text-amber-700'
+                : i.userId
+                  ? 'bg-blue-100 text-blue-900 disabled:hover:bg-blue-100 disabled:hover:text-blue-900'
+                  : // 계정 없는 사람은 옅게 — 이 사람은 콘솔에서 점수를 넣지 못한다는 표시다.
+                    'bg-cream-100 text-ink-700 disabled:hover:bg-cream-100 disabled:hover:text-ink-700'
+            }`}
+          >
+            {notStaff && <Icon name="alert" size={10} />}
+            {i.name}
+            {canManage && <Icon name="x" size={10} className="opacity-60" />}
+          </button>
+        );
+      })}
 
       {canManage && !typing && (
         <select

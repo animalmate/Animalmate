@@ -9,7 +9,8 @@
 - **신입 모집** — 지원서 접수부터 채점, 면접, 결과 안내까지 한곳에서 진행합니다.
 - **캘린더 · 번개 · 가이드북** — 동아리 일정과 소모임 신청, 팀 가이드북을 부원 누구나 봅니다.
 
-https://animalmate.vercel.app
+- 회원용: https://animalmate.vercel.app
+- 모집 공고: https://animalmate.vercel.app/recruit/notice
 
 ## 관리자 방명록
 

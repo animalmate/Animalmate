@@ -39,6 +39,23 @@ export async function isAssignableInterviewer(userId: string): Promise<boolean> 
   return !!row;
 }
 
+/**
+ * 이 슬롯들에 **이미 계정으로 앉아 있는** 사람들의 이름(userId → 이름).
+ *
+ * 면접관 배정은 한 줄의 면접관 한 벌을 통째로 다시 보낸다(한 명을 더해도, 채우기로 복사해도). 그 사이 운영진에서
+ * 부원으로 바뀐 사람이 그 줄에 있으면, 아무도 고르지 않은 그 사람 때문에 요청 전체가 거절됐다. 라우트는 이 목록에
+ * 있는 사람은 거절하지 않고 **이름만 남긴다**(이름만 적은 사람과 같다 — 시간표에는 뜨고 채점은 못 한다).
+ */
+export async function assignedAccountNames(slotIds: string[], userIds: string[]): Promise<Map<string, string>> {
+  if (slotIds.length === 0 || userIds.length === 0) return new Map();
+  const rows = await db
+    .selectDistinct({ userId: users.id, name: users.name })
+    .from(recruitSlotInterviewers)
+    .innerJoin(users, eq(users.id, recruitSlotInterviewers.userId))
+    .where(and(inArray(recruitSlotInterviewers.slotId, slotIds), inArray(recruitSlotInterviewers.userId, userIds)));
+  return new Map(rows.filter((r) => r.name?.trim()).map((r) => [r.userId, r.name!.trim()]));
+}
+
 export async function addSlotInterviewer(slotId: string, userId: string) {
   const [created] = await db
     .insert(recruitSlotInterviewers)

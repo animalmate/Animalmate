@@ -67,6 +67,15 @@ export function canConfirmFinal(status: RecruitStatus): boolean {
  * 출결은 "면접에 왔는가"라는 **사실의 기록**이므로 면접 단계에 있는 사람에게만 연다.
  * 되돌리기는 불참으로 표시된 사람에게만 — 그래야 되돌아갈 자리가 원래 자리(면접 전)다.
  */
+/**
+ * 누르려던 출결이 **이미 반영돼 있는가** — 두 면접관이 같은 지원자에게 같은 버튼을 거의 동시에 누른 경우.
+ * 뒤에 누른 사람에게 "바꿀 수 없다"는 오류를 띄우면, 원하던 결과가 이미 나 있는데도 실패한 줄 안다.
+ * 불참은 `interview_noshow`, 되돌리기는 불참이 아닌 면접 단계(`doc_pass`·`interview_done`)가 도착지다.
+ */
+export function attendanceAlreadySet(from: RecruitStatus, noshow: boolean): boolean {
+  return noshow ? from === 'interview_noshow' : from === 'doc_pass' || from === 'interview_done';
+}
+
 export function canMarkAttendance(from: RecruitStatus, noshow: boolean): boolean {
   return noshow ? from === 'doc_pass' || from === 'interview_done' : from === 'interview_noshow';
 }

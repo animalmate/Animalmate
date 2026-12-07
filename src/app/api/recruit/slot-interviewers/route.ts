@@ -8,6 +8,7 @@ import {
   getSlotInterviewers,
   getSlotsInterviewersMap,
   isAssignableInterviewer,
+  assignedAccountNames,
   setSlotInterviewers,
   type InterviewerRef,
 } from '@/recruit/slot-interviewers';
@@ -112,14 +113,35 @@ export async function PUT(req: Request): Promise<Response> {
 
     // 계정을 **연결한** 사람만 자격을 본다(POST 와 같은 이유) — 부원이나 탈퇴한 계정이 콘솔에서
     // 점수를 넣게 되면 안 된다. 이름만 적은 사람은 표시용이라 검사할 계정 자체가 없다(0028).
+    //
+    // 단, **이미 이 기수 시간표에 계정으로 앉아 있던 사람**은 거절하지 않고 이름만 남긴다. 화면은 한 줄의
+    // 면접관을 통째로 다시 보내므로, 그 사이 운영진에서 빠진 사람이 한 명만 있어도 그 줄은 아무도 고칠 수
+    // 없게 된다(누굴 더하든 그 사람 때문에 거절). 이름만 남기면 시간표에는 그대로 뜨고 채점은 못 한다.
+    // 새로 고른 사람이 운영진이 아니면 그대로 거절한다.
+    const accountIds = (people as { userId?: unknown }[])
+      .map((p) => p?.userId)
+      .filter((id): id is string => typeof id === 'string');
+    const ineligible: string[] = [];
+    for (const id of new Set(accountIds)) {
+      if (!(await isAssignableInterviewer(id))) ineligible.push(id);
+    }
+    const carriedNames = await assignedAccountNames([...known], ineligible);
+
     const refs: InterviewerRef[] = [];
+    const keptAsName: string[] = [];
     for (const p of people) {
       if (p && typeof p.userId === 'string') {
-        if (!(await isAssignableInterviewer(p.userId))) {
-          return NextResponse.json(
-            { error: 'not_staff', message: '활성 임기의 운영진만 계정으로 배정할 수 있습니다.' },
-            { status: 400 }
-          );
+        if (ineligible.includes(p.userId)) {
+          const name = carriedNames.get(p.userId);
+          if (!name) {
+            return NextResponse.json(
+              { error: 'not_staff', message: '활성 임기의 운영진만 계정으로 배정할 수 있습니다.' },
+              { status: 400 }
+            );
+          }
+          refs.push({ name });
+          keptAsName.push(name);
+          continue;
         }
         refs.push({ userId: p.userId });
       } else if (p && typeof p.name === 'string' && p.name.trim() !== '') {
@@ -142,10 +164,11 @@ export async function PUT(req: Request): Promise<Response> {
         action: 'recruit.slot.interviewer.fill',
         targetTable: 'recruit_slot_interviewers',
         targetId: String(cohortId),
-        after: { slotIds, people: refs, ...result },
+        after: { slotIds, people: refs, ...result, keptAsName },
       })
     );
-    return NextResponse.json({ ok: true, ...result });
+    // 이름으로 바꿔 남긴 사람을 화면에 알린다 — 조용히 바꾸면 '왜 이 사람은 채점이 안 되지'를 당일에 발견한다.
+    return NextResponse.json({ ok: true, ...result, keptAsName: [...new Set(keptAsName)] });
   } catch (e) {
     return internalError('recruit/slot-interviewers PUT', e);
   }

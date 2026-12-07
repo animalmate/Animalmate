@@ -6,7 +6,12 @@ import { eq, inArray } from 'drizzle-orm';
 import * as schema from '@/db/schema';
 import { users, memberships, recruitCohorts, recruitApplicants, recruitSlots } from '@/db/schema';
 import { createPanelSlots, listPanelNames, getSlotById, deleteSlot } from '@/recruit/slots';
-import { addSlotInterviewer, isAssignableInterviewer, getSlotInterviewers } from '@/recruit/slot-interviewers';
+import {
+  addSlotInterviewer,
+  assignedAccountNames,
+  isAssignableInterviewer,
+  getSlotInterviewers,
+} from '@/recruit/slot-interviewers';
 import { TEST_DATABASE_URL } from './db-url';
 
 // 면접 배정(조·면접관)은 **면접 당일에 처음 부하가 걸리는 코드**다. 그때 틀리면 되돌릴 시간이 없다.
@@ -129,6 +134,18 @@ describe('모집 면접 배정 — 조·면접관 서버 검증 (실 DB)', () =>
     expect(list).toHaveLength(1);
     expect(list[0]!.name).toBe('QA운영진');
     expect(Object.keys(list[0]!)).not.toContain('email');
+  });
+
+  // 운영진에서 부원으로 바뀐 사람이 이미 줄에 앉아 있으면, 그 줄을 고칠 때 거절 대신 이름만 남긴다(라우트).
+  // 그 판단의 근거 — "이 슬롯들에 계정으로 이미 앉아 있는가"를 이름과 함께 돌려주는지 본다.
+  it('이미 계정으로 앉아 있는 사람만 이름과 함께 찾는다 — 새로 고른 부원은 찾지 않는다', async () => {
+    const [slot] = await db.select().from(recruitSlots).where(eq(recruitSlots.cohortId, cohortId)).limit(1);
+    // 부원 계정을 시간표에 직접 앉혀 둔다(운영진이던 시절에 배정됐다가 강등된 상황).
+    await addSlotInterviewer(slot!.id, memberId);
+    const found = await assignedAccountNames([slot!.id], [memberId, withdrawnId]);
+    expect([...found.keys()]).toEqual([memberId]);
+    expect(found.get(memberId)).toBeTruthy();
+    expect((await assignedAccountNames([slot!.id], [])).size).toBe(0);
   });
 
   it('슬롯을 지우면 지운 행을 돌려주고, 배정돼 있던 지원자의 배정이 풀린다', async () => {

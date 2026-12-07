@@ -6,6 +6,7 @@ import {
   canConfirmFinal,
   canTransition,
   canMarkAttendance,
+  attendanceAlreadySet,
   scoresLocked,
 } from './status';
 // scores.ts 가 아니라 score-rules.ts 에서 가져온다 — scores.ts 는 db/client 를 import 하므로
@@ -252,6 +253,27 @@ describe('canMarkAttendance (운영진 출결 경로의 경계)', () => {
   it('서류 불합격자를 출결로 되살릴 수 없다', () => {
     expect(canMarkAttendance('doc_fail', false)).toBe(false);
     expect(canMarkAttendance('doc_fail', true)).toBe(false);
+  });
+});
+
+// 두 면접관이 같은 버튼을 거의 동시에 누른 경우 — 뒤에 누른 사람은 오류가 아니라 '이미 됐다'를 받아야 한다.
+describe('attendanceAlreadySet (누르려던 출결이 이미 반영돼 있나)', () => {
+  it('이미 불참이면 불참 표시는 이미 된 것이다', () => {
+    expect(attendanceAlreadySet('interview_noshow', true)).toBe(true);
+    expect(attendanceAlreadySet('doc_pass', true)).toBe(false);
+  });
+
+  it('불참이 아닌 면접 단계면 되돌리기는 이미 된 것이다', () => {
+    expect(attendanceAlreadySet('doc_pass', false)).toBe(true);
+    expect(attendanceAlreadySet('interview_done', false)).toBe(true);
+    expect(attendanceAlreadySet('interview_noshow', false)).toBe(false);
+  });
+
+  it('면접 단계 밖의 상태는 이미 된 것으로 보지 않는다 — 출결로 손댈 수 없는 사람이다', () => {
+    for (const s of ['received', 'doc_fail', 'final_pass', 'final_fail'] as const) {
+      expect(attendanceAlreadySet(s, true)).toBe(false);
+      expect(attendanceAlreadySet(s, false)).toBe(false);
+    }
   });
 });
 
