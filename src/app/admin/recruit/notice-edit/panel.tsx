@@ -645,8 +645,8 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
         </div>
         <p className="mt-1 text-sm leading-relaxed text-ink-500">
           {canManage
-            ? '기수 생성/삭제, 공개 공고·포스터, 지원서 양식, 마감·공개 스위치와 합격자 안내를 관리해요.'
-            : '기수 생성, 공개 공고·포스터·지원서 양식, 마감·공개 스위치, 합격자 안내까지 맡아요. 기수 삭제만 회장단이 해요.'}
+            ? '기수 생성/삭제, 공개 공고·포스터, 지원서 양식, 마감·공개 스위치와 합격자 안내를 관리합니다.'
+            : '기수 생성, 공개 공고·포스터·지원서 양식, 마감·공개 스위치, 합격자 안내까지 맡습니다. 기수 삭제만 회장단이 합니다.'}
         </p>
       </div>
 
@@ -739,11 +739,12 @@ export function RecruitNoticeEditPanel({ role }: { role: Role }) {
 
       {/* 섹션 탭 — 설정을 작업 단위 4개로 나눈다. 누구나 아는 '밑줄 탭' 모양으로 둔다:
           줄 전체에 밑선을 깔아 위 기수 바와 아래 내용을 가르고, 고른 탭만 파란 밑줄·진한 글씨로 표시한다.
-          고르지 않은 탭도 손을 올리면 바탕이 바뀌어 누를 수 있는 것임이 드러난다. */}
+          고르지 않은 탭도 손을 올리면 바탕이 바뀌어 누를 수 있는 것임이 드러난다.
+          위 기수 바와는 부모의 space-y-5 보다 넓게 띄운다(부모 간격이 mt 를 덮으므로 ! 로 올린다). */}
       <div
         role="tablist"
         aria-label="공고 설정 섹션"
-        className="mt-2 flex gap-x-1 overflow-x-auto border-b-[1.5px] border-ink-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="!mt-9 flex gap-x-1 overflow-x-auto border-b-[1.5px] border-ink-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {TABS.map((t, idx) => {
           const active = activeTab === t.key;

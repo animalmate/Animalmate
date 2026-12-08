@@ -111,13 +111,27 @@ export function parseMarkdown(md: string): Block[] {
     } else if (ulItem || olItem) {
       flushPara();
       const ordered = !!olItem;
-      const items: Inline[][] = [];
+      const raw: string[] = [];
       while (i < lines.length) {
-        const m = ordered ? /^\s*\d+\.\s+(.*)$/.exec(lines[i]!) : /^\s*[-*]\s+(.*)$/.exec(lines[i]!);
-        if (!m) break;
-        items.push(parseInline(m[1]!));
-        i += 1;
+        const cur = lines[i]!;
+        const m = ordered ? /^\s*\d+\.\s+(.*)$/.exec(cur) : /^\s*[-*]\s+(.*)$/.exec(cur);
+        if (m) {
+          raw.push(m[1]!);
+          i += 1;
+          continue;
+        }
+        // 들여 쓴 줄은 바로 위 항목이 이어지는 것이다(일반 마크다운과 같다). 이걸 받지 않으면
+        // 목록이 거기서 끊기고, 순서 목록은 다음 항목부터 번호가 1로 돌아간다.
+        // 다른 종류의 목록 줄은 이어 붙이지 않는다 — 그건 새 목록이다.
+        const isOtherList = /^\s*[-*]\s+/.test(cur) || /^\s*\d+\.\s+/.test(cur);
+        if (/^\s+\S/.test(cur) && !isOtherList) {
+          raw[raw.length - 1] += ` ${cur.trim()}`;
+          i += 1;
+          continue;
+        }
+        break;
       }
+      const items = raw.map(parseInline);
       blocks.push(ordered ? { t: 'ol', items } : { t: 'ul', items });
     } else {
       para.push(line);

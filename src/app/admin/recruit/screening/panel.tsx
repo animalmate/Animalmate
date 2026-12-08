@@ -11,6 +11,10 @@ import { RecruitNav } from '@/components/recruit-nav';
 import { ScreenNotes } from '@/components/screen-notes';
 import { EssayBlock } from '@/components/essay-block';
 import { AutoGrowTextarea } from '@/components/auto-grow-textarea';
+import { Icon } from '@/components/icon';
+import { Modal } from '@/components/modal';
+import { Toast } from '@/components/toast';
+import { ApplicantPickItem, Fact, ProgressMeter, ScorePicker, ScoreRecordList } from '@/components/recruit-scoring';
 import {
   Button,
   Card,
@@ -18,7 +22,8 @@ import {
   DangerButton,
   EmptyState,
   Field,
-  Input,
+  SecondaryButton,
+  SegmentedControl,
   Select,
   StatusMessage,
   TeamOptions,
@@ -183,17 +188,21 @@ export function RecruitScreeningPanel({ role, canEditNotice }: { role: Role; can
   };
 
   const [selectedTeam, setSelectedTeam] = useState('ALL');
-  const [scoreFilter, setScoreFilter] = useState('ALL');
+  const [scoreFilter, setScoreFilter] = useState<'ALL' | 'TODO' | 'DONE'>('ALL');
   const [reassigning, setReassigning] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferTeam, setTransferTeam] = useState('');
+  const [transferError, setTransferError] = useState('');
+  // 이관 완료는 토스트로 알린다. 채점 카드 아래 메시지 줄에 띄우면 이관 버튼(화면 위쪽)에서
+  // 한참 떨어져 있어 보이지 않는다.
+  const [toast, setToast] = useState('');
 
-  const handleReassignTeam = async (newTeam: string) => {
-    if (!selectedApplicantId) return;
-    // 화면을 먼저 바꾸고 저장한다. 전체를 다시 불러오면 배포 환경에서 왕복이 두 번 더 붙어
-    // 팀 하나 바꾸는 데 1.5초씩 걸렸다.
-    // 실패하면 서버에서 다시 읽는다(스냅샷 복원은 그 사이 성공한 다른 변경까지 지운다).
+  /** 이관에 성공하면 true — 팝업은 성공했을 때만 닫고, 실패 사유는 팝업 안에 남긴다. */
+  const handleReassignTeam = async (newTeam: string): Promise<boolean> => {
+    if (!selectedApplicantId) return false;
     const id = selectedApplicantId;
-    setApplicants((prev) => prev.map((a) => (a.id === id ? { ...a, assignedTeam: newTeam } : a)));
     setReassigning(true);
+    setTransferError('');
     try {
       const res = await fetch('/api/recruit/applicants', {
         method: 'POST',
@@ -207,15 +216,18 @@ export function RecruitScreeningPanel({ role, canEditNotice }: { role: Role; can
       });
 
       if (res.ok) {
-        setMessage(`✅ 지원자 소속 팀이 '${newTeam}'(으)로 이관되었습니다.`);
-      } else {
-        const data = await res.json().catch(() => ({}));
-        setMessage(`❌ 팀 이관 실패: ${data.message || data.error}`);
-        await fetchApplicantsAndScores();
+        // 목록 전체를 다시 받지 않고 이 사람만 고친다. 다시 받으면 배포 환경에서 왕복이
+        // 두 번 더 붙어 팀 하나 바꾸는 데 1.5초씩 걸린다.
+        setApplicants((prev) => prev.map((a) => (a.id === id ? { ...a, assignedTeam: newTeam } : a)));
+        setToast(`지원자 소속 팀이 '${newTeam}'(으)로 이관되었습니다.`);
+        return true;
       }
+      const data = await res.json().catch(() => ({}));
+      setTransferError(`❌ 팀 이관 실패: ${data.message || data.error || res.status}`);
+      return false;
     } catch {
-      setMessage('❌ 팀을 변경하지 못했습니다. 연결을 확인해 주세요.');
-      await fetchApplicantsAndScores();
+      setTransferError('❌ 팀을 변경하지 못했습니다. 연결을 확인해 주세요.');
+      return false;
     } finally {
       setReassigning(false);
     }
@@ -240,6 +252,8 @@ export function RecruitScreeningPanel({ role, canEditNotice }: { role: Role; can
   const myScoredCount = teamApplicants.filter((a) => myDocScores[a.id] !== undefined).length;
 
   const selectedApp = applicants.find((a) => a.id === selectedApplicantId);
+  const selectedAppTeam: string = selectedApp ? selectedApp.assignedTeam || selectedApp.wishTeam1 || '' : '';
+  const transferSameTeam = !!transferTeam && transferTeam === selectedAppTeam;
   const currentDocScores = scores.filter(
     (s) => s.applicantId === selectedApplicantId && s.stage === 'document'
   );
@@ -304,13 +318,6 @@ export function RecruitScreeningPanel({ role, canEditNotice }: { role: Role; can
             <TeamOptions teams={teams} loading={teamsLoading} />
           </ToolbarSelect>
 
-          {/* 50명 규모에서는 표시만으로 부족하다 — 아직 안 한 사람만 남겨 놓고 훑을 수 있어야 한다. */}
-          <ToolbarSelect label="내 채점" value={scoreFilter} onChange={(e) => setScoreFilter(e.target.value)}>
-            <option value="ALL">전체</option>
-            <option value="TODO">내 채점 전</option>
-            <option value="DONE">내 채점 완료</option>
-          </ToolbarSelect>
-
           <ToolbarSelect
             label="기수"
             loading={cohortsLoading}
@@ -344,16 +351,24 @@ export function RecruitScreeningPanel({ role, canEditNotice }: { role: Role; can
             높이는 고정 px 이 아니라 **뷰포트 기준**이어야 한다. 750px 인 채로 붙이면 낮은 화면에서
             카드 아래가 화면 밖으로 나가 영영 닿지 못한다. 모바일(lg 미만)은 위아래로 쌓이므로 걸지 않는다. */}
         <Card className="flex max-h-[750px] flex-col overflow-hidden p-4 lg:sticky lg:top-20 lg:col-span-4 lg:max-h-[calc(100vh-6rem)]">
-          <div className="mb-3 flex shrink-0 items-center justify-between border-b border-ink-100 pb-2.5">
-            <span className="text-xs font-bold tabular-nums text-ink-500">
-              지원자 목록 ({filteredApplicants.length}명)
-            </span>
-            <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-bold tabular-nums text-blue-700">
-              내 채점 {myScoredCount}/{teamApplicants.length}
-            </span>
+          {/* 진척 막대와 채점 필터를 목록 바로 위에 둔다. 필터가 화면 맨 위 툴바에 있으면 목록과
+              떨어져 있어 "지금 목록이 걸러진 상태인지"를 놓친다. 50명 규모에서는 아직 안 한 사람만
+              남겨 놓고 훑을 수 있어야 하므로 갈래마다 인원을 함께 적는다. */}
+          <div className="mb-3 shrink-0 space-y-3 border-b border-ink-100 pb-3">
+            <ProgressMeter label="내 서류 채점" done={myScoredCount} total={teamApplicants.length} />
+            <SegmentedControl
+              ariaLabel="내 채점 여부로 거르기"
+              value={scoreFilter}
+              onChange={setScoreFilter}
+              options={[
+                { value: 'ALL', label: '전체', count: teamApplicants.length },
+                { value: 'TODO', label: '채점 전', count: teamApplicants.length - myScoredCount },
+                { value: 'DONE', label: '채점 완료', count: myScoredCount },
+              ]}
+            />
           </div>
 
-          <div className={`min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5 ${fetching && applicants.length > 0 ? 'opacity-60 transition-opacity' : ''}`}>
+          <div className={`-mx-1 min-h-0 flex-1 space-y-1 overflow-y-auto px-1 ${fetching && applicants.length > 0 ? 'opacity-60 transition-opacity' : ''}`}>
             {fetching && applicants.length === 0 ? (
               <CardSkeleton rows={4} label="지원자 목록 불러오는 중" />
             ) : filteredApplicants.length === 0 ? (
@@ -371,45 +386,27 @@ export function RecruitScreeningPanel({ role, canEditNotice }: { role: Role; can
                 const myDocScore = myDocScores[app.id];
                 const docAvg = agg?.docScoreAvg;
                 return (
-                  <button
+                  <ApplicantPickItem
                     key={app.id}
-                    type="button"
-                    aria-current={isSelected ? 'true' : undefined}
+                    name={app.name}
+                    team={effectiveTeam}
+                    myScore={myDocScore}
+                    selected={isSelected}
                     onClick={() => setSelectedApplicantId(app.id)}
-                    className={`w-full rounded-xl border p-3.5 text-left transition-all ${
-                      isSelected
-                        ? 'border-blue-500 bg-blue-50/50 shadow-card ring-1 ring-blue-400'
-                        : 'border-ink-200 bg-white hover:border-blue-300 hover:bg-cream-25'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 text-sm font-bold text-ink-900">
-                        {app.name}
-                        <span className="rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-medium text-blue-800">
-                          {effectiveTeam}
+                    meta={
+                      <>
+                        <span className="block truncate">
+                          1지망 {app.wishTeam1 || '-'} · 2지망 {app.wishTeam2 || '-'}
                         </span>
-                      </span>
-                      <span
-                        className={`whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-bold tabular-nums ${
-                          myDocScore !== undefined
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-amber-100 text-amber-700'
-                        }`}
-                      >
-                        {myDocScore !== undefined ? `내 ${myDocScore.toFixed(1)}점` : '내 채점 전'}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex justify-between text-xs text-ink-500">
-                      <span>1지망: {app.wishTeam1 || '-'}</span>
-                      <span>2지망: {app.wishTeam2 || '-'}</span>
-                    </div>
-                    {/* 내 채점 여부와 전체 평균은 다른 정보다. 평균은 보조로 아래 줄에 둔다. */}
-                    <div className="mt-1 text-[11px] tabular-nums text-ink-500">
-                      {docAvg !== null && docAvg !== undefined
-                        ? `전체 평균 ${docAvg}점 · ${agg?.docScorerCount ?? 0}명 채점`
-                        : '채점한 운영진 없음'}
-                    </div>
-                  </button>
+                        {/* 내 채점 여부와 전체 평균은 다른 정보다. 평균은 보조로 아래 줄에 둔다. */}
+                        <span className="block tabular-nums">
+                          {docAvg !== null && docAvg !== undefined
+                            ? `전체 평균 ${docAvg}점 · ${agg?.docScorerCount ?? 0}명 채점`
+                            : '채점한 운영진 없음'}
+                        </span>
+                      </>
+                    }
+                  />
                 );
               })
             )}
@@ -421,69 +418,61 @@ export function RecruitScreeningPanel({ role, canEditNotice }: { role: Role; can
           {selectedApp ? (
             <Card className="space-y-6 p-6">
               {/* 지원자 프로필 헤더 */}
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-ink-100 pb-5">
-                <div>
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <h2 className="text-2xl font-bold text-ink-900">{selectedApp.name}</h2>
                     <span className="rounded-full bg-cream-100 px-2.5 py-0.5 text-xs font-semibold text-ink-700">
                       {selectedApp.gender || '성별미기재'}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs font-medium text-ink-500">
-                    {/* 생년월일 — 서류 단계에서도 나이를 보고 판단한다. 표기는 결정 114 로 `YYYY.MM.DD`
-                        로 통일돼 있어 지원자끼리 나란히 놓고 비교할 수 있다(업로드 시점에 맞춰진다). */}
-                    {selectedApp.school} {selectedApp.department}
-                    {selectedApp.birthDate ? ` · ${selectedApp.birthDate}` : ''} · 연락처:{' '}
-                    {formatPhone(selectedApp.phone)} · {selectedApp.email}
-                  </p>
-                </div>
-                <div className="space-y-1.5 text-left sm:text-right">
-                  <div className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">
-                    <span>1지망: {selectedApp.wishTeam1 || '미지정'}</span>
-                    <span className="text-blue-300">/</span>
-                    <span>2지망: {selectedApp.wishTeam2 || '미지정'}</span>
-                  </div>
                   {/* 팀 이관은 '배정 = 결정'이라 서버가 회장단만 허용한다(09-RECRUIT-DESIGN §0·§4).
-                      그런데 이 화면은 운영진도 들어오는 곳이라, 셀렉트를 그냥 열어 두면
-                      운영진이 팀을 고를 때마다 403 만 돌아왔다. 권한이 없으면 지금 팀을 보여주기만 한다. */}
-                  {canManage ? (
-                    <div className="flex items-center gap-1.5 sm:justify-end">
-                      <span className="text-xs font-semibold text-ink-700">팀 이관:</span>
-                      <div className="w-32">
-                        <Select
-                          uiSize="sm"
-                          aria-label="배정 팀 변경"
-                          value={selectedApp.assignedTeam || selectedApp.wishTeam1 || '봉사 1팀'}
-                          disabled={reassigning}
-                          onChange={(e) => handleReassignTeam(e.target.value)}
-                        >
-                          <TeamOptions teams={teams} loading={teamsLoading} />
-                        </Select>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-ink-500">
-                      배정 팀:{' '}
-                      <strong className="text-ink-900">
-                        {selectedApp.assignedTeam || selectedApp.wishTeam1 || '미지정'}
-                      </strong>
-                      <span className="ml-1 text-ink-500">(팀 이관은 회장단)</span>
-                    </p>
-                  )}
-                  {selectedApp.nearStation && (
-                    <p className="text-xs font-medium text-ink-500">
-                      인근 역: <strong className="text-ink-900">{selectedApp.nearStation}</strong>
-                    </p>
-                  )}
-                  {/* OT 참가 여부 — 받기만 하고 어느 화면에도 안 보이던 값이다(2026-08-26).
-                      OT 는 합격자 첫 모임이라 "못 온다"고 적은 사람은 서류를 볼 때 알고 있어야 한다.
-                      기수 설정에서 이 문항을 끄면 값이 비어 이 줄도 나오지 않는다. */}
-                  {selectedApp.otAttend && (
-                    <p className="text-xs font-medium text-ink-500">
-                      OT 참가: <strong className="text-ink-900">{selectedApp.otAttend}</strong>
-                    </p>
-                  )}
+                      이 화면은 운영진도 들어오는 곳이라 권한이 없으면 지금 팀을 보여주기만 한다.
+                      이관 컨트롤을 선택칸으로 두면 위쪽 '팀' 필터와 같은 모양이라 필터로 읽힌다 —
+                      실행하는 일이라 서류 집계 화면처럼 버튼으로 열고 팝업에서 확정한다. */}
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 px-3 py-2 text-[13px] text-blue-700">
+                      배정 팀
+                      <strong className="font-bold">{selectedAppTeam || '미지정'}</strong>
+                    </span>
+                    {canManage ? (
+                      <SecondaryButton
+                        type="button"
+                        disabled={reassigning}
+                        onClick={() => {
+                          setTransferTeam('');
+                          setTransferError('');
+                          setTransferOpen(true);
+                        }}
+                      >
+                        <Icon name="users" size={15} />
+                        팀 이관…
+                      </SecondaryButton>
+                    ) : (
+                      <span className="text-xs text-ink-500">팀 이관은 회장단</span>
+                    )}
+                  </div>
                 </div>
+
+                {/* 가운뎃점으로 이어 붙인 한 줄이면 라벨이 없어 값만 보고는 무엇인지 알기 어렵다 —
+                    면접 콘솔과 같은 라벨-값 칸으로 세운다.
+                    생년월일: 서류 단계에서도 나이를 보고 판단한다. 표기는 결정 114 로 `YYYY.MM.DD`.
+                    인근 역·OT 참가는 기수 설정에서 문항을 끄면 값이 비므로 그때는 칸을 세우지 않는다.
+                    OT 는 합격자 첫 모임이라 "못 온다"고 적은 사람은 서류를 볼 때 알고 있어야 한다. */}
+                <dl className="grid grid-cols-2 gap-x-5 gap-y-3.5 rounded-2xl bg-cream-25 px-4 py-4 sm:grid-cols-4">
+                  <Fact
+                    label="학교·학과"
+                    value={[selectedApp.school, selectedApp.department].filter(Boolean).join(' ')}
+                    className="col-span-2"
+                  />
+                  <Fact label="생년월일" value={selectedApp.birthDate} />
+                  <Fact label="연락처" value={formatPhone(selectedApp.phone)} />
+                  <Fact label="이메일" value={selectedApp.email} className="col-span-2" />
+                  <Fact label="1지망" value={selectedApp.wishTeam1} />
+                  <Fact label="2지망" value={selectedApp.wishTeam2} />
+                  {selectedApp.nearStation ? <Fact label="인근 역" value={selectedApp.nearStation} /> : null}
+                  {selectedApp.otAttend ? <Fact label="OT 참가" value={selectedApp.otAttend} /> : null}
+                </dl>
               </div>
 
               {/* 자기소개서 내용 */}
@@ -493,60 +482,35 @@ export function RecruitScreeningPanel({ role, canEditNotice }: { role: Role; can
                 <EssayBlock label="2. 가치관 및 동아리 지원 동기" text={selectedApp.essayValues} />
 
                 {selectedApp.otherActivities && (
-                  <div className="rounded-xl border border-ink-200 bg-cream-50 p-3.5 text-xs leading-relaxed text-ink-700">
-                    <strong className="text-ink-900">대외활동 / 알바 경험:</strong> {selectedApp.otherActivities}
+                  <div className="space-y-1 rounded-xl border border-ink-200 bg-cream-25 px-4 py-3">
+                    <h3 className="text-xs font-bold text-blue-700">대외활동 / 알바 경험</h3>
+                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-900">
+                      {selectedApp.otherActivities}
+                    </p>
                   </div>
                 )}
               </div>
 
-              {/* 내 서류 채점 입력 카드 — 면접 콘솔과 같은 깔끔한 흰 카드 + 그리드 패턴으로 통일. */}
+              {/* 내 서류 채점 입력 카드 — 면접 콘솔과 같은 `ScorePicker` 를 쓴다. */}
               <div className="space-y-4 rounded-2xl border-[1.5px] border-blue-200 bg-white p-5 shadow-card">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-base font-semibold text-ink-900">내 서류 심사 점수 평가</h3>
-                  <span className="text-xs font-semibold tabular-nums text-blue-700">0.0 ~ 10.0점 (0.5 단위)</span>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-[17px] font-bold text-ink-900">내 서류 점수</h3>
+                  <span className="text-[13px] font-medium tabular-nums text-ink-500">0.0 ~ 10.0점 · 0.5 단위</span>
                 </div>
 
                 {myExistingScore && (
-                  <p className="rounded-xl bg-cream-100 px-3 py-2 text-xs font-semibold text-ink-700">
+                  <p className="flex items-center gap-1.5 rounded-xl bg-cream-50 px-3 py-2 text-[13px] font-semibold text-ink-700">
+                    <Icon name="info" size={14} className="shrink-0 text-ink-500" />
                     이미 {parseFloat(myExistingScore.score).toFixed(1)}점을 매겼어요 — 저장하면 덮어써요.
                   </p>
                 )}
 
-                {/* 퀵 버튼은 5.0 부터라 낮은 점수를 아예 줄 수 없었다 — 직접 입력칸을 둔다. */}
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-                  <div className="w-32 shrink-0">
-                    <Field label="점수 직접 입력">
-                      <Input
-                        type="number"
-                        min="0"
-                        max="10"
-                        step="0.5"
-                        value={myScore}
-                        onChange={(e) => setMyScore(e.target.value)}
-                      />
-                    </Field>
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <span className="text-xs font-semibold text-ink-500">자주 쓰는 점수</span>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {QUICK_SCORES.map((scoreVal) => (
-                        <button
-                          key={scoreVal}
-                          type="button"
-                          onClick={() => setMyScore(scoreVal)}
-                          aria-pressed={myScore === scoreVal}
-                          className={`min-h-tap rounded-xl px-2 text-xs font-bold tabular-nums transition-colors ${
-                            myScore === scoreVal
-                              ? 'bg-blue-600 text-white shadow-card ring-2 ring-blue-300'
-                              : 'border border-ink-200 bg-cream-25 text-ink-700 hover:border-blue-300 hover:bg-blue-50/50'
-                          }`}
-                        >
-                          {scoreVal}점
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                <ScorePicker
+                  inputId="document-score-input"
+                  value={myScore}
+                  onChange={setMyScore}
+                  quickScores={QUICK_SCORES}
+                />
 
                 <div className="space-y-2">
                   <Field label="평가 코멘트 (선택 사항)">
@@ -586,35 +550,21 @@ export function RecruitScreeningPanel({ role, canEditNotice }: { role: Role; can
               </div>
 
               {/* 타 운영진 채점 기록 */}
-              <div className="space-y-3 pt-2">
-                <h3 className="text-xs font-bold text-ink-500">
-                  운영진 서류 채점 기록 ({currentDocScores.length}건)
+              <div className="space-y-2.5">
+                <h3 className="text-[13px] font-bold tabular-nums text-ink-700">
+                  운영진 서류 채점 기록 <span className="text-blue-700">{currentDocScores.length}</span>건
                 </h3>
-                {currentDocScores.length > 0 ? (
-                  <div className="space-y-2">
-                    {currentDocScores.map((s) => (
-                      <div key={s.id} className="rounded-xl border border-ink-200 bg-white p-3 text-xs shadow-card">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="flex items-baseline gap-2">
-                            <span className="text-sm font-bold tabular-nums text-blue-700">{parseFloat(s.score).toFixed(1)}점</span>
-                            {/* 누가 준 점수인지 없으면 조율도 정정도 못 한다. */}
-                            <span className="font-semibold text-ink-700">
-                              {s.scorerUserId === viewerUserId ? '나' : staffNames[s.scorerUserId] || '이름 미상'}
-                            </span>
-                          </span>
-                          <span className="font-mono text-[11px] tabular-nums text-ink-500">
-                            {new Date(s.updatedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        {s.comment && (
-                          <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-ink-700">{s.comment}</p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-ink-500">아직 등록된 서류 채점 기록이 없어요.</p>
-                )}
+                <ScoreRecordList
+                  emptyText="아직 등록된 서류 채점 기록이 없어요."
+                  records={currentDocScores.map((s) => ({
+                    id: s.id,
+                    score: s.score,
+                    scorerName: staffNames[s.scorerUserId] || '이름 미상',
+                    isMe: s.scorerUserId === viewerUserId,
+                    comment: s.comment,
+                    updatedAt: s.updatedAt,
+                  }))}
+                />
               </div>
             </Card>
           ) : fetching ? (
@@ -624,6 +574,59 @@ export function RecruitScreeningPanel({ role, canEditNotice }: { role: Role; can
           )}
         </div>
       </div>
+
+      {transferOpen && selectedApp ? (
+        <Modal
+          title={`${selectedApp.name} 님을 다른 팀으로 옮길까요?`}
+          onClose={() => {
+            if (!reassigning) setTransferOpen(false);
+          }}
+          footer={
+            <div className="flex justify-end gap-2">
+              <SecondaryButton type="button" disabled={reassigning} onClick={() => setTransferOpen(false)}>
+                취소
+              </SecondaryButton>
+              <Button
+                type="button"
+                disabled={reassigning || !transferTeam || transferSameTeam}
+                onClick={async () => {
+                  if (await handleReassignTeam(transferTeam)) setTransferOpen(false);
+                }}
+              >
+                {reassigning
+                  ? '옮기는 중…'
+                  : !transferTeam
+                    ? '팀을 골라 주세요'
+                    : transferSameTeam
+                      ? '지금과 같은 팀이에요'
+                      : `${transferTeam}(으)로 이관`}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-3.5 text-sm leading-relaxed text-ink-700">
+            <p>
+              지금 배정 팀은 <strong className="font-bold text-ink-900">{selectedAppTeam || '미지정'}</strong>이에요.
+              배정 팀만 바뀌고, 점수와 진행 상태는 그대로예요.
+            </p>
+            <Field label="옮길 팀">
+              <Select value={transferTeam} onChange={(e) => setTransferTeam(e.target.value)} data-autofocus>
+                <option value="">선택</option>
+                <TeamOptions teams={teams} loading={teamsLoading} />
+              </Select>
+            </Field>
+            {selectedTeam !== 'ALL' && transferTeam && transferTeam !== selectedTeam ? (
+              <StatusMessage
+                tone="info"
+                text={`지금 팀 필터가 '${selectedTeam}'이라, 옮긴 사람은 왼쪽 목록에서 빠져요. 위 '팀'을 '전체'로 바꾸면 다시 보여요.`}
+              />
+            ) : null}
+            <StatusMessage text={transferError} />
+          </div>
+        </Modal>
+      ) : null}
+
+      <Toast text={toast} durationMs={1000} onDone={() => setToast('')} />
     </div>
   );
 }

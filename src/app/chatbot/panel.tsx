@@ -30,6 +30,8 @@ interface PromptCard {
   chipCls: string;
 }
 
+// 이 화면은 활동 회원만 들어온다(page.tsx 의 requireActiveActor) — 가입 방법처럼 비회원이 물을 질문은 두지 않는다.
+// 첫 화면에서 누르는 질문이 "자료에 없습니다"로 끝나면 안 되므로, eval/questions.json 에서 답이 나오는 것을 고른다.
 const SUGGESTIONS: PromptCard[] = [
   {
     category: '봉사 일정',
@@ -44,15 +46,15 @@ const SUGGESTIONS: PromptCard[] = [
     chipCls: 'bg-amber-50 text-amber-700',
   },
   {
-    category: '활동 · 가입',
-    question: '동아리 가입은 어떻게 해요?',
-    icon: 'users',
+    category: '봉사 시간',
+    question: '봉사시간은 몇 번 가야 받을 수 있어요?',
+    icon: 'clock',
     chipCls: 'bg-coral-50 text-coral-600',
   },
   {
-    category: '봉사 준비',
-    question: '봉사 갈 때 뭐 챙겨야 해요?',
-    icon: 'heart',
+    category: '총회 · MT',
+    question: '총회나 MT 일정은 어디서 확인해요?',
+    icon: 'users',
     chipCls: 'bg-success-100 text-success-700',
   },
 ];

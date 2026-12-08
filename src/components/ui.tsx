@@ -231,6 +231,49 @@ export function ToolbarButton({
 }
 
 /**
+ * 두세 갈래 중 하나를 고르는 칸(세그먼트). 선택지가 몇 개 안 되는 필터는 드롭다운보다 낫다 —
+ * 열어 보지 않아도 무엇이 있고 지금 어느 것인지가 늘 보이고, 갈래마다 몇 명인지까지 함께 적을 수 있다.
+ *
+ * 갈래마다 독립 버튼 + `aria-pressed` 로 둔다. `role="radio"` 로 두면 화살표 키 이동까지
+ * 직접 구현해야 하는데, 갈래가 셋뿐이라 Tab 으로 도는 편이 충분하다.
+ */
+export function SegmentedControl<T extends string>({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+}: {
+  value: T;
+  onChange: (next: T) => void;
+  options: { value: T; label: string; count?: number }[];
+  ariaLabel: string;
+}) {
+  return (
+    <div role="group" aria-label={ariaLabel} className="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-cream-100 p-1">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(o.value)}
+            className={`inline-flex min-h-tap items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 text-[13px] font-semibold transition-colors ${
+              on ? 'bg-white text-ink-900 shadow-card' : 'text-ink-500 hover:text-ink-900'
+            }`}
+          >
+            {o.label}
+            {o.count !== undefined ? (
+              <span className={`tabular-nums ${on ? 'text-blue-700' : 'text-ink-500'}`}>{o.count}</span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
  * 팀 선택 <option> 목록. 목록은 teams 테이블에서 온다(useTeams).
  * 불러오는 중과 "팀이 없음"을 구분해 보여 준다 — 빈 셀렉트만 뜨면 어느 쪽인지 알 수 없다.
  */

@@ -19,7 +19,8 @@ import { panelOrder } from '@/recruit/staff-timetable';
 import { groupApplicantsBySlot } from '@/recruit/interview-groups';
 import { pickInterviewLink } from '@/recruit/interview-link';
 import { recruitStatusBadge, BADGE_TONE_CLASS } from '@/recruit/status-label';
-import { Button, Card, CardSkeleton, DangerButton, EmptyState, Field, Input, StatusMessage, ToolbarSelect } from '@/components/ui';
+import { Button, Card, CardSkeleton, DangerButton, EmptyState, Field, StatusMessage, ToolbarSelect } from '@/components/ui';
+import { ApplicantPickItem, Fact, ProgressMeter, ScorePicker, ScoreRecordList } from '@/components/recruit-scoring';
 
 // 점수칸은 비워 둔 채 시작한다. 예전에는 '8.0' 이 미리 채워져 있어서, 면접관이 점수칸을 건드리지
 // 않고 저장만 눌러도 8.0 이 '면접관이 매긴 점수'로 기록되고 상태까지 면접 완료로 전이됐다.
@@ -74,44 +75,6 @@ function SlotChip({
         {sub}
       </span>
     </button>
-  );
-}
-
-/**
- * 지원자 정보 한 칸(라벨 위, 값 아래).
- *
- * 예전에는 학교·학과·연락처를 가운뎃점으로 이어 붙인 한 줄이었다. 면접 중에 "생년월일이 뭐였지"를
- * 눈으로 찾아야 했고, 라벨이 없어 값만 보고는 무엇인지 알기 어려웠다. 값마다 이름을 붙여 세운다.
- */
-function Fact({
-  label,
-  value,
-  className = '',
-}: {
-  label: string;
-  value: string | null | undefined;
-  /** 칸 폭(그리드 span). 값 길이가 제각각이라 칸마다 다르게 준다. */
-  className?: string;
-}) {
-  return (
-    <div className={`min-w-0 ${className}`}>
-      <dt className="text-[12px] font-semibold text-ink-500">{label}</dt>
-      {/*
-        예전에는 `truncate`(한 줄 + …)였다. 33기 실측으로 **203명 중 104명의 학교·학과가 잘려 있었다**
-        — 칸이 148px 인데 15자면 185px 이 필요했다. 화면을 넓혀도 본문이 max-width 로 묶여 있어
-        1920px 에서도 칸은 153px 이라 똑같이 잘렸다(노트북만의 문제가 아니었다).
-
-        `line-clamp-4` 는 **최대치일 뿐**이라 짧은 값의 높이는 그대로다(203명 중 201명이 1~2줄).
-        한글은 어절 사이 공백이 드물어 학교 이름 하나가 이미 두 줄을 먹는다 — 그래서 33기 최대
-        54자를 담으려면 4줄이 필요했다(3줄로는 46자에서 이미 넘쳤다). 지망 칸도 같은 규칙을 쓰는데
-        줄임 후 최대가 16자(“2순위 팀 배치 희망하지 않음”)라 2줄이면 끝난다.
-        clamp 를 아예 빼지 않는 이유는, 누가 문장을 적어 넣었을 때 머리글이 밀려나지 않게 하는
-        방어선은 남겨 두기 위해서다.
-      */}
-      <dd className="line-clamp-4 break-words text-[15px] font-semibold text-ink-900" title={value ?? undefined}>
-        {value?.trim() ? value : <span className="font-medium text-ink-300">미기재</span>}
-      </dd>
-    </div>
   );
 }
 
@@ -693,14 +656,8 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
         <Card className="lg:col-span-4 p-4 space-y-3 lg:sticky lg:top-20 lg:flex lg:flex-col lg:max-h-[calc(100vh-6rem)] lg:overflow-hidden">
           {/* 머리 숫자는 **기수 전체**다. 예전에는 고른 칸의 숫자였는데, 칸을 고르기 전에는 0/0 이
               되어 "면접 대상자 0명"으로 읽힌다. 칸별 진척은 아래 표의 칸마다 이미 적혀 있다. */}
-          <div className="flex items-center justify-between border-b border-ink-100 pb-2.5">
-            {/* 한글에 uppercase·tracking-wider 를 걸면 자간만 벌어져 오히려 읽기 나쁘다. */}
-            <span className="text-[13px] font-bold tabular-nums text-ink-700">
-              면접 대상자 {teamApplicants.length}명
-            </span>
-            <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[12px] font-bold tabular-nums text-blue-700">
-              내 채점 {allScoredCount}/{teamApplicants.length}
-            </span>
+          <div className="border-b border-ink-100 pb-3">
+            <ProgressMeter label="내 면접 채점" done={allScoredCount} total={teamApplicants.length} />
           </div>
 
           {/* 조 × 시간 표 — 지난 기수 시간표와 같은 모양으로 하루 전체를 펼쳐 놓고 고르게 한다.
@@ -842,7 +799,7 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
               </p>
             )}
             {groups.map((group) => (
-              <div key={group.slotId ?? 'unassigned'} className="space-y-2">
+              <div key={group.slotId ?? 'unassigned'} className="space-y-1">
                 {/* 슬롯 머리 — 이 시간에 어느 방에서 누가 보는 조인지. 같이 들어가는 사람이 아래에 모여 있다. */}
                 <div
                   className={`flex flex-wrap items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] ${
@@ -885,60 +842,43 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
                 mine.length > 0 ? Math.round((mine.reduce((a, b) => a + b, 0) / mine.length) * 10) / 10 : null
               );
 
+              // 시각·장소는 슬롯 머리에 한 번만 적는다 — 줄마다 되풀이하면 정작 이름과 채점 여부가
+              // 묻힌다. '내 채점 여부'는 이름과 같은 줄에 둔다: 다음 지원자가 들어오는 중에 훑는 값이다.
               return (
-                <button
+                <ApplicantPickItem
                   key={app.id}
-                  type="button"
-                  aria-current={isSelected ? 'true' : undefined}
+                  name={app.name}
+                  team={effectiveTeam}
+                  myScore={myScore}
+                  selected={isSelected}
                   onClick={() => setSelectedApplicantId(app.id)}
-                  className={`block w-full rounded-xl border p-3.5 text-left transition-colors ${
-                    isSelected
-                      ? 'border-blue-500 bg-blue-50/50 shadow-card ring-1 ring-blue-400'
-                      : 'border-ink-200 bg-white hover:border-blue-300 hover:bg-cream-25'
-                  }`}
-                >
-                  {/* 시각·장소는 슬롯 머리에 한 번만 적는다 — 줄마다 되풀이하면 정작
-                      이름과 채점 여부가 묻힌다. 대신 '내 채점 여부'를 이름과 같은 줄로 올린다:
-                      다음 지원자가 들어오는 중에 훑는 값이 바로 이것이다. */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate text-[15px] font-bold text-ink-900">{app.name}</span>
-                      <span className="shrink-0 rounded bg-blue-100 px-1.5 py-0.5 text-[11px] font-semibold text-blue-800">
-                        {effectiveTeam}
-                      </span>
-                    </span>
-                    <span
-                      className={`shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-[12px] font-bold tabular-nums ${
-                        myScore !== undefined ? 'bg-blue-600 text-white' : 'bg-amber-100 text-amber-700'
-                      }`}
-                    >
-                      {myScore !== undefined ? `내 ${myScore.toFixed(1)}점` : '내 채점 전'}
-                    </span>
-                  </div>
-                  {/* 2지망은 예전에 이 화면 어디에도 없었다 — 팀 배치를 의논하려면 함께 보여야 한다. */}
-                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px] text-ink-500">
-                    <span className="truncate">
-                      1지망 {app.wishTeam1 || '-'} · 2지망 {app.wishTeam2 || '-'}
-                    </span>
-                    {/* 이 목록은 전원이 '서류 합격'이라 그 딱지는 모든 줄에 똑같이 붙어 아무 뜻이 없었다.
-                        면접 완료·불참처럼 **달라진 것**만 딱지로 남긴다. */}
-                    {app.status !== 'doc_pass' && (
+                  // 이 목록은 전원이 '서류 합격'이라 그 딱지는 모든 줄에 똑같이 붙어 아무 뜻이 없다.
+                  // 면접 완료·불참처럼 **달라진 것**만 딱지로 남긴다.
+                  badge={
+                    app.status !== 'doc_pass' ? (
                       <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                           BADGE_TONE_CLASS[recruitStatusBadge(app.status).tone]
                         }`}
                       >
                         {recruitStatusBadge(app.status).label}
                       </span>
-                    )}
-                  </div>
-                  <div className="mt-1 flex items-center justify-between gap-2 text-[12px] tabular-nums text-ink-500">
-                    <span className="truncate">{app.school}</span>
-                    <span className="shrink-0">
-                      {intAvg !== null ? `전체 평균 ${intAvg}점 · ${mine.length}명` : '채점한 면접관 없음'}
-                    </span>
-                  </div>
-                </button>
+                    ) : null
+                  }
+                  meta={
+                    <>
+                      {/* 팀 배치를 의논하려면 2지망도 함께 보여야 한다. */}
+                      <span className="block truncate">
+                        1지망 {app.wishTeam1 || '-'} · 2지망 {app.wishTeam2 || '-'}
+                      </span>
+                      <span className="block truncate tabular-nums">
+                        {app.school}
+                        {app.school ? ' · ' : ''}
+                        {intAvg !== null ? `전체 평균 ${intAvg}점 · ${mine.length}명` : '채점한 면접관 없음'}
+                      </span>
+                    </>
+                  }
+                />
               );
                 })}
               </div>
@@ -995,7 +935,7 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
                 {/* 칸 폭을 값 길이에 맞춰 나눈다. 다섯을 똑같이 나누면(옛 `grid-cols-5`)
                     학교·학과만 늘 모자라고 생년월일·연락처는 남는다 — 33기 실측 기준
                     학교·학과 평균 13자·최대 54자, 나머지는 길이가 고정에 가깝다. */}
-                <dl className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-12">
+                <dl className="grid grid-cols-2 gap-x-5 gap-y-3.5 rounded-2xl bg-cream-25 px-4 py-4 sm:grid-cols-12">
                   <Fact
                     label="학교·학과"
                     value={[selectedApp.school, selectedApp.department].filter(Boolean).join(' ')}
@@ -1161,19 +1101,19 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
               </div>
 
               {/* 면접 점수 입력 카드 — 이 화면에서 가장 자주 하는 일이라 가장 크게 둔다.
-                  예전에는 그라데이션 배경 위에 점수 버튼이 작은 글씨로 흘러가듯 놓여 있어서
-                  '지금 몇 점이 눌려 있는지'가 배경색에 묻혔다. 흰 카드에 격자로 세운다. */}
+                  '지금 몇 점이 눌려 있는지'가 묻히지 않게 흰 카드에 큰 숫자 + 격자로 세운다(`ScorePicker`). */}
               <div className="space-y-4 rounded-2xl border-[1.5px] border-blue-200 bg-white p-5 shadow-card">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="text-base font-bold text-ink-900">내 면접 점수</h3>
-                  <span className="text-[13px] font-semibold text-ink-500">0.0 ~ 10.0점 · 0.5 단위</span>
+                  <h3 className="text-[17px] font-bold text-ink-900">내 면접 점수</h3>
+                  <span className="text-[13px] font-medium text-ink-500">0.0 ~ 10.0점 · 0.5 단위</span>
                 </div>
 
                 {/* 이미 매긴 점수가 있을 때만 되돌리는 길을 연다. 잘못 채점한 것을 알아차리는 자리가
                     바로 이 줄("이미 N점을 매겼습니다")이라, 지우기 버튼도 여기 붙여 둔다. */}
                 {myExistingScore && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-cream-100 px-3 py-2">
-                    <p className="text-[13px] font-semibold text-ink-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-cream-50 px-3 py-2">
+                    <p className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-700">
+                      <Icon name="info" size={14} className="shrink-0 text-ink-500" />
                       이미 {parseFloat(myExistingScore.score).toFixed(1)}점을 매겼습니다 — 저장하면 덮어씁니다.
                     </p>
                     <DangerButton
@@ -1186,45 +1126,12 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
                   </div>
                 )}
 
-                <div className="grid grid-cols-5 gap-2">
-                  {QUICK_SCORES.map((scoreVal) => (
-                    <button
-                      key={scoreVal}
-                      type="button"
-                      onClick={() => setMyScore(scoreVal)}
-                      aria-pressed={myScore === scoreVal}
-                      className={`min-h-tap rounded-xl text-sm font-bold tabular-nums transition-colors ${
-                        myScore === scoreVal
-                          ? 'bg-blue-600 text-white shadow-card ring-2 ring-blue-400'
-                          : 'border border-ink-200 bg-white text-ink-700 hover:bg-cream-100'
-                      }`}
-                    >
-                      {scoreVal}
-                    </button>
-                  ))}
-                </div>
-
-                {/* 퀵 버튼은 5.0 부터라 낮은 점수를 아예 줄 수 없었다 — 직접 입력칸을 남겨 둔다. */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="text-[13px] font-semibold text-ink-500" htmlFor="interview-score-input">
-                    직접 입력
-                  </label>
-                  {/* 폭은 감싼 div 로 준다 — CONTROL 의 w-full 과 같은 특이도라 className 으로 주면
-                      어느 쪽이 이길지 CSS 출력 순서에 달린다(ui.tsx ControlSize 주석). */}
-                  <div className="w-24">
-                    <Input
-                      id="interview-score-input"
-                      uiSize="sm"
-                      type="number"
-                      min="0"
-                      max="10"
-                      step="0.5"
-                      placeholder="미입력"
-                      value={myScore}
-                      onChange={(e) => setMyScore(e.target.value)}
-                    />
-                  </div>
-                </div>
+                <ScorePicker
+                  inputId="interview-score-input"
+                  value={myScore}
+                  onChange={setMyScore}
+                  quickScores={QUICK_SCORES}
+                />
 
                 {/* 총평은 여러 줄로 쓰는 값이다 — 한 줄 입력칸이라 줄바꿈이 안 됐다. */}
                 <Field label="면접 평가 총평">
@@ -1256,35 +1163,20 @@ export function RecruitInterviewConsolePanel({ role, canEditNotice }: { role: Ro
               </div>
 
               {/* 다른 면접관 기록 */}
-              <div className="space-y-3 pt-2">
-                <h3 className="text-[13px] font-bold tabular-nums text-ink-500">
-                  다른 면접관 점수 {otherInterviewScores.length}건
+              <div className="space-y-2.5">
+                <h3 className="text-[13px] font-bold tabular-nums text-ink-700">
+                  다른 면접관 점수 <span className="text-blue-700">{otherInterviewScores.length}</span>건
                 </h3>
-                {otherInterviewScores.length > 0 ? (
-                  <div className="space-y-2">
-                    {otherInterviewScores.map((s) => (
-                      <div key={s.id} className="rounded-xl border border-ink-200 bg-white p-3 text-xs shadow-card">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="flex items-baseline gap-2">
-                            <span className="text-sm font-bold tabular-nums text-blue-700">{parseFloat(s.score).toFixed(1)}점</span>
-                            {/* 누가 준 점수인지 없으면 조율도 정정도 못 한다. */}
-                            <span className="font-semibold text-ink-700">
-                              {staffNames[s.scorerUserId] || '이름 미상'}
-                            </span>
-                          </span>
-                          <span className="font-mono text-[11px] tabular-nums text-ink-500">
-                            {new Date(s.updatedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        {s.comment && (
-                          <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-ink-700">{s.comment}</p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-ink-500">다른 면접관이 등록한 점수가 없습니다.</p>
-                )}
+                <ScoreRecordList
+                  emptyText="다른 면접관이 등록한 점수가 없습니다."
+                  records={otherInterviewScores.map((s) => ({
+                    id: s.id,
+                    score: s.score,
+                    scorerName: staffNames[s.scorerUserId] || '이름 미상',
+                    comment: s.comment,
+                    updatedAt: s.updatedAt,
+                  }))}
+                />
               </div>
             </Card>
           ) : fetching && applicants.length === 0 && slots.length === 0 ? (

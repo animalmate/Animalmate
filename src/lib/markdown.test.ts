@@ -59,6 +59,26 @@ describe('parseMarkdown', () => {
     expect(ol[0]).toMatchObject({ t: 'ol' });
   });
 
+  it('들여 쓴 줄은 위 항목에 이어 붙인다 — 순서 목록 번호가 1로 돌아가지 않게', () => {
+    const b = parseMarkdown('1. 첫째\n   이어지는 말\n2. 둘째\n3. 셋째');
+    expect(b).toHaveLength(1);
+    expect(b[0]).toMatchObject({ t: 'ol' });
+    const items = (b[0] as { items: { t: string; v?: string }[][] }).items;
+    expect(items).toHaveLength(3);
+    expect(items[0]!.map((x) => x.v ?? '').join('')).toBe('첫째 이어지는 말');
+
+    const ul = parseMarkdown('- 하나\n  이어서\n- 둘');
+    expect(ul).toHaveLength(1);
+    expect((ul[0] as { items: unknown[] }).items).toHaveLength(2);
+  });
+
+  it('들여 쓰지 않은 줄과 다른 종류의 목록은 이어 붙이지 않는다', () => {
+    const b = parseMarkdown('1. 첫째\n문단');
+    expect(b.map((x) => x.t)).toEqual(['ol', 'p']);
+    const mixed = parseMarkdown('1. 첫째\n  - 하위');
+    expect(mixed.map((x) => x.t)).toEqual(['ol', 'ul']);
+  });
+
   it('일반 텍스트에 원시 HTML 이 섞여도 태그로 해석하지 않는다(평문 취급)', () => {
     const b = parseMarkdown('<script>alert(1)</script> 안녕');
     // 파서는 인라인 텍스트로만 남긴다 — 렌더러가 React 텍스트로 그리므로 실행 불가.

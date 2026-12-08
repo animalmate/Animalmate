@@ -84,6 +84,41 @@ const MOVE_IN_STYLE = {
   badge: 'border-violet-300 bg-violet-100 text-violet-700',
 };
 
+/**
+ * 요약 숫자 한 칸. 0 이면 옅게(`muted`) 두어 "볼 것이 있는 칸"만 색이 서게 한다 —
+ * 네 칸이 모두 같은 무게면 어디를 봐야 할지 다시 읽어야 한다.
+ */
+function StatTile({
+  label,
+  value,
+  tone = 'default',
+  note,
+}: {
+  label: string;
+  value: number;
+  tone?: 'default' | 'coral' | 'amber' | 'muted';
+  note?: string;
+}) {
+  const valueCls =
+    tone === 'coral'
+      ? 'text-coral-700'
+      : tone === 'amber'
+        ? 'text-amber-700'
+        : tone === 'muted'
+          ? 'text-ink-400'
+          : 'text-ink-900';
+  return (
+    <div className="rounded-2xl bg-cream-25 px-4 py-3.5">
+      <dt className="text-[12px] font-semibold text-ink-500">{label}</dt>
+      <dd className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
+        <span className={`text-[26px] font-bold leading-none tabular-nums ${valueCls}`}>{value}</span>
+        <span className="text-[13px] font-semibold text-ink-500">명</span>
+        {note ? <span className="w-full pt-1 text-[12px] font-semibold text-amber-700">{note}</span> : null}
+      </dd>
+    </div>
+  );
+}
+
 function StatusChip({ status }: { status: string }) {
   const b = recruitStatusBadge(status);
   return (
@@ -121,7 +156,7 @@ function ScoreCell({ avg, scorerCount }: { avg: string | null; scorerCount: numb
   }
   return (
     <span className="inline-flex items-baseline gap-1.5 tabular-nums">
-      <span className="text-sm font-bold text-blue-700">{avg}점</span>
+      <span className="text-[15px] font-bold text-blue-700">{avg}점</span>
       <ScorerCount count={scorerCount} />
     </span>
   );
@@ -631,10 +666,10 @@ export function RecruitReviewPanel({
             <HelpButton screen="recruit-review" />
           </div>
           <p className="mt-1 text-sm text-ink-500">
-            면접을 본 지원자를 팀별로 놓고 면접 점수·지망 팀·면접 평가 총평을 함께 봅니다.{' '}
+            면접을 본 지원자를 팀별로 놓고 최종 검토를 합니다.{' '}
             <strong className="text-ink-700">탈락</strong>·
-            <strong className="text-ink-700">다른 팀</strong>(보낼 팀은 안 골라도 됩니다) 표시는
-            팀장단과 회장단이 남기며, 합격 여부와 배정 팀은 다음 단계에서 확정합니다.
+            <strong className="text-ink-700">다른 팀</strong> 표시를 팀장단이 남기며, 회장단이 다음 단계에서
+            확정합니다.
           </p>
         </div>
 
@@ -661,49 +696,16 @@ export function RecruitReviewPanel({
 
       <RecruitNav role={role} canEditNotice={canEditNotice} />
 
-      <Card className="space-y-4">
+      <Card className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-semibold tabular-nums text-ink-700">
-              <span>
-                검토 대상 <strong className="font-bold text-blue-700">{visible.length}명</strong>
-                {selectedTeam !== ALL_TEAMS_FILTER ? (
-                  <span className="ml-1 text-ink-500">(전체 {pool.length}명 중 {selectedTeam})</span>
-                ) : null}
+          <h2 className="text-[17px] font-bold text-ink-900">
+            검토 현황
+            {selectedTeam !== ALL_TEAMS_FILTER ? (
+              <span className="ml-2 text-[13px] font-semibold tabular-nums text-ink-500">
+                전체 {pool.length}명 중 {selectedTeam}
               </span>
-              {/* 회의는 "몇 명 빼지"를 숫자로 말한다. 세어 두지 않으면 매번 눈으로 센다. */}
-              {marked.drop > 0 ? (
-                <span className={`rounded-full border px-2 py-0.5 text-[12px] ${MARK_STYLE.drop.on}`}>
-                  탈락 {marked.drop}명
-                </span>
-              ) : null}
-              {marked.move > 0 ? (
-                <span className={`rounded-full border px-2 py-0.5 text-[12px] ${MARK_STYLE.move.on}`}>
-                  다른 팀 {marked.move}명
-                  {/* 갈 팀을 안 고른 사람 수를 붙인다 — 안 고르는 것은 정상이지만, 회의가
-                      끝날 때 "어디로 보낼지 아직 아무도 안 정한 사람"은 세어 볼 값이다. */}
-                  {moveTeamUnset > 0 ? (
-                    <span className="font-normal opacity-80"> · {MOVE_TEAM_UNSET_LABEL} {moveTeamUnset}명</span>
-                  ) : null}
-                </span>
-              ) : null}
-            </p>
-            {/* 여기 없는 사람을 한 줄로 알린다. 결정 전에 눈으로 잡으라는 자리다. */}
-            {missing.unassigned > 0 || missing.noshow > 0 || unscored > 0 ? (
-              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] tabular-nums text-ink-500">
-                {missing.unassigned > 0 ? (
-                  <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
-                    <Icon name="alert" size={12} className="shrink-0" />
-                    <span>면접 미배정 {missing.unassigned}명은 이 목록에 없습니다</span>
-                  </span>
-                ) : null}
-                {missing.noshow > 0 ? <span>면접 불참 {missing.noshow}명 제외</span> : null}
-                {unscored > 0 ? (
-                  <span className="font-semibold text-amber-700">면접 채점 미기록 {unscored}명</span>
-                ) : null}
-              </p>
             ) : null}
-          </div>
+          </h2>
 
           <div className="flex flex-wrap items-center gap-2">
             {/* 팀장단이 각자 노트북으로 함께 여는 화면이다 — 옆 사람이 방금 누른 표시는
@@ -723,6 +725,39 @@ export function RecruitReviewPanel({
             ) : null}
           </div>
         </div>
+
+        {/* 회의는 "몇 명 빼지"를 숫자로 말한다 — 세어 두지 않으면 매번 눈으로 센다. 문장 속 숫자로
+            두면 훑을 때 안 잡히므로 칸마다 큰 숫자로 세운다. 지금 보이는 목록(팀 필터 반영) 기준이다. */}
+        <dl className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <StatTile label="검토 대상" value={visible.length} />
+          <StatTile label="탈락 표시" value={marked.drop} tone={marked.drop > 0 ? 'coral' : 'muted'} />
+          {/* 갈 팀을 안 고른 사람 수를 붙인다 — 안 고르는 것은 정상이지만, 회의가 끝날 때
+              "어디로 보낼지 아직 아무도 안 정한 사람"은 세어 볼 값이다. */}
+          <StatTile
+            label="다른 팀 표시"
+            value={marked.move}
+            tone={marked.move > 0 ? 'amber' : 'muted'}
+            note={moveTeamUnset > 0 ? `${MOVE_TEAM_UNSET_LABEL} ${moveTeamUnset}명` : undefined}
+          />
+          <StatTile label="면접 채점 미기록" value={unscored} tone={unscored > 0 ? 'amber' : 'muted'} />
+        </dl>
+
+        {/* 이 목록에 서지 않는 사람을 한 줄로 알린다. 결정 전에 눈으로 잡으라는 자리다. */}
+        {missing.unassigned > 0 || missing.noshow > 0 ? (
+          <p
+            className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3.5 py-2.5 text-[13px] tabular-nums text-ink-700 ${
+              missing.unassigned > 0 ? 'bg-amber-50' : 'bg-cream-50'
+            }`}
+          >
+            {missing.unassigned > 0 ? (
+              <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700">
+                <Icon name="alert" size={14} className="shrink-0" />
+                <span>면접 미배정 {missing.unassigned}명은 이 목록에 없습니다</span>
+              </span>
+            ) : null}
+            {missing.noshow > 0 ? <span>면접 불참 {missing.noshow}명 제외</span> : null}
+          </p>
+        ) : null}
 
         <StatusMessage text={message} />
 
@@ -745,12 +780,12 @@ export function RecruitReviewPanel({
               const incoming = incomingMoves.get(group.team) ?? [];
               return (
               <section key={group.team} className="space-y-2.5">
-                <h2 className="flex flex-wrap items-baseline gap-2 border-b border-ink-100 pb-1.5">
-                  <span className="text-[15px] font-bold text-ink-900">{group.team}</span>
+                <h2 className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-[17px] font-bold text-ink-900">{group.team}</span>
                   {/* 다른 팀에서 온 사람도 이 박스에서 보이는 사람이니 머릿수에 넣는다 —
                       8명 + 다른 팀 3명이면 '11명(8+3)'으로, 정작 이 팀 화면을 보는 팀장이
                       실제로 챙겨야 할 인원수를 한눈에 알 수 있게 한다(2026-08-24 사용자 지정). */}
-                  <span className="text-[13px] font-semibold tabular-nums text-ink-500">
+                  <span className="rounded-full bg-cream-100 px-2.5 py-0.5 text-[13px] font-semibold tabular-nums text-ink-700">
                     {group.applicants.length + incoming.length}명
                     {incoming.length > 0 ? ` (${group.applicants.length} + ${incoming.length})` : ''}
                   </span>
@@ -766,7 +801,7 @@ export function RecruitReviewPanel({
                 <TableCards
                   table={
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-cream-100 font-semibold text-ink-700">
+                      <thead className="border-b border-ink-200 bg-cream-25 text-[12px] font-semibold text-ink-500">
                         <tr>
                           <th className="w-12 p-3.5 text-center">순위</th>
                           <th className="p-3.5">이름</th>
