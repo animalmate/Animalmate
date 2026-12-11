@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseMarkdown, parseInline, isInternalHref } from './markdown';
+import { parseMarkdown, parseInline, isInternalHref, isChatLinkAllowed } from './markdown';
 
 describe('parseInline', () => {
   it('굵게·기울임·인라인 코드', () => {
@@ -85,5 +85,42 @@ describe('parseMarkdown', () => {
     const text = JSON.stringify(b);
     expect(text).toContain('script'); // 문자로 보존
     expect(b[0]!.t).toBe('p');
+  });
+});
+
+// 챗봇은 부원이 쓴 번개 글·가이드북 본문을 읽어 답을 만든다. 거기 심어 둔 주소가 공식 답변의 링크로 뜨지 않게
+// 화면이 링크를 거는 대상을 묶는다(07-DECISIONS 195).
+describe('isChatLinkAllowed — 챗봇 답변에서 링크로 그릴 주소', () => {
+  it('사이트 안 경로와 네이버 카페 https 주소는 링크로 그린다', () => {
+    for (const href of [
+      '/guidebooks',
+      '/flash',
+      'https://cafe.naver.com/f-e/cafes/1/menus/2',
+      'https://m.cafe.naver.com/ca-fe/web/cafes/1',
+      'https://www.instagram.com/animalmate_/',
+      'https://pf.kakao.com/_xlxfbgn',
+    ]) {
+      expect(isChatLinkAllowed(href), href).toBe(true);
+    }
+  });
+
+  it('그 밖의 바깥 주소는 링크로 그리지 않는다 — 비슷한 이름·꼬리·계정 표기로 속여도', () => {
+    for (const href of [
+      'https://evil.example/login',
+      'https://cafe.naver.com.evil.example/',
+      'https://www.instagram.com.evil.example/',
+      'https://evil.pf.kakao.com.example/',
+      'http://pf.kakao.com/_xlxfbgn',
+      'https://evil.example/?u=cafe.naver.com',
+      'https://cafe.naver.com@evil.example/',
+      'https://user:pw@cafe.naver.com/',
+      'http://cafe.naver.com/',
+      'https://naver.com/',
+      'https://xn--cafe-naver.example/',
+      '//cafe.naver.com/',
+      'javascript:alert(1)',
+    ]) {
+      expect(isChatLinkAllowed(href), href).toBe(false);
+    }
   });
 });

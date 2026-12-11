@@ -67,7 +67,7 @@ function log(msg: string): void {
 }
 
 // ── 1. 가짜 데이터 ────────────────────────────────────────────────────────
-const sql = postgres(TEST_DATABASE_URL, { prepare: false, max: 1 });
+const sql = postgres(TEST_DATABASE_URL, { prepare: false, max: 1, ssl: 'require' });
 const db = drizzle(sql, { schema, casing: 'snake_case' });
 
 /** 이번 실행(그리고 지난 실행의 잔여)이 심은 것을 전부 지운다. */

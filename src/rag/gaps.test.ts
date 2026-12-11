@@ -7,6 +7,8 @@ import {
   isReportDue,
   reportSince,
   buildGapMail,
+  questionForMail,
+  GAP_MAIL_QUESTION_MAX,
   kstDay,
   REPORT_INTERVAL_DAYS,
   type GapRow,
@@ -110,5 +112,24 @@ describe('buildGapMail', () => {
     expect(text).toContain('3번 질문됨');
     expect(text).not.toContain('1번 질문됨'); // 1번은 굳이 쓰지 않는다
     expect(text).toContain('총 5건');
+  });
+});
+
+// 질문은 부원 아무나 쓴 글인데 메일은 공용 계정에서 회장단 전원에게 작성자 없이 나간다 — 링크가 되면 공식 메일 속 피싱 링크다.
+describe('questionForMail — 메일에 실을 질문', () => {
+  it('주소는 링크가 되지 않게 바꾼다', () => {
+    expect(questionForMail('여기 가입하세요 https://evil.example.com/login')).toBe('여기 가입하세요 hxxps://evil[.]example[.]com/login');
+    expect(questionForMail('www.evil.co.kr 들어가 보세요')).toBe('www[.]evil[.]co[.]kr 들어가 보세요');
+  });
+
+  it('평범한 질문은 그대로 둔다', () => {
+    expect(questionForMail('회비 얼마예요?')).toBe('회비 얼마예요?');
+  });
+
+  it('한 줄로 줄이고 길면 자른다', () => {
+    const q = questionForMail(`첫 줄\n둘째 줄 ${'가'.repeat(500)}`);
+    expect(q).not.toContain('\n');
+    expect(q.length).toBe(GAP_MAIL_QUESTION_MAX + 1);
+    expect(q.endsWith('…')).toBe(true);
   });
 });

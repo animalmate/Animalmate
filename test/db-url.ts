@@ -3,6 +3,7 @@ import 'dotenv/config';
 // 그쪽은 이 파일을 import 할 수 없다 — 이 파일은 TEST_DATABASE_URL 이 없으면 던지는데
 // rls-prod 잡에는 그 시크릿이 없기 때문이다. 자세한 사정은 prod-ref.ts 주석 참고.
 import { projectRef, looksLikeProduction } from './prod-ref';
+import { withTls } from '../src/db/tls';
 
 /**
  * 통합 테스트가 붙을 DB 를 정한다. **`TEST_DATABASE_URL` 하나만 본다.**
@@ -62,8 +63,9 @@ function resolve(): string {
 /**
  * 통합 테스트 대상 DB URL. import 시점에 검증한다 — 잘못된 설정으로는 테스트가 **시작조차
  * 하지 않는다**(한 파일이라도 운영에 붙는 것보다 전부 실패하는 편이 낫다).
+ * `sslmode=require` 를 붙여 내보낸다 — 이 값을 쓰는 40여 곳이 옵션을 따로 챙기지 않아도 TLS 로 붙는다.
  */
-export const TEST_DATABASE_URL: string = resolve();
+export const TEST_DATABASE_URL: string = withTls(resolve());
 
 // 테스트에서 쓰라고 내보낸다. 진단 메시지에 어느 DB 였는지 적을 때 값(비밀번호 포함)을
 // 그대로 찍지 않기 위한 것.

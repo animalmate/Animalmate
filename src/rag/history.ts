@@ -8,10 +8,18 @@
 // 모델에게는 `recentTurns` 가 고른 **직전 몇 개만** 보낸다 — "거기 몇 시에 모여?" 처럼 앞 질문을
 // 가리키는 질문을 알아듣는 데 필요한 만큼만(chatbot.ts).
 
-import { and, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Db } from '@/db/types';
 import { chatLogs, users } from '@/db/schema';
-import type { Actor } from '@/auth/permissions';
+import { ROLE_RANK, type Actor, type Role } from '@/auth/permissions';
+
+/**
+ * 지금 역할 이하에서 남긴 대화만 다시 보여 준다. 역할이 내려간 뒤(회장단 임기 종료 등)에는 그 위 역할일 때 상위 문서로 만든
+ * 답과 출처(문서 제목)가 기록 화면에 남거나, [앞선 대화]로 모델에 다시 실려 새 답에 섞이면 안 된다.
+ */
+function rolesUpTo(role: Role): Role[] {
+  return (Object.keys(ROLE_RANK) as Role[]).filter((r) => ROLE_RANK[r] <= ROLE_RANK[role]);
+}
 
 /** 한 번에 복원할 최대 대화 수(질문+답변 쌍). 오래된 것부터 잘라 화면·payload 를 제한한다. */
 export const HISTORY_LIMIT = 50;
@@ -36,7 +44,7 @@ export async function listChatHistory(db: Db, actor: Actor, limit = HISTORY_LIMI
     .where(eq(users.id, actor.userId))
     .limit(1);
 
-  const mine = eq(chatLogs.userId, actor.userId);
+  const mine = and(eq(chatLogs.userId, actor.userId), inArray(chatLogs.roleAtTime, rolesUpTo(actor.role)));
   const where = u?.clearedAt ? and(mine, gt(chatLogs.createdAt, u.clearedAt)) : mine;
 
   // 최근 것부터 limit 만큼 고른 뒤 다시 오래된 순으로 뒤집는다
@@ -97,7 +105,11 @@ export async function recentTurns(
     .limit(1);
 
   // 창(30분)도 DB 시계로 잰다 — chat_logs.created_at 이 DB 의 now() 다(clearChatHistory 주석과 같은 이유).
-  const conds = [eq(chatLogs.userId, actor.userId), gt(chatLogs.createdAt, sql`now() - make_interval(mins => ${minutes})`)];
+  const conds = [
+    eq(chatLogs.userId, actor.userId),
+    inArray(chatLogs.roleAtTime, rolesUpTo(actor.role)),
+    gt(chatLogs.createdAt, sql`now() - make_interval(mins => ${minutes})`),
+  ];
   if (u?.clearedAt) conds.push(gt(chatLogs.createdAt, u.clearedAt));
 
   const rows = await db

@@ -4,7 +4,7 @@ import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq, inArray, gte, and } from 'drizzle-orm';
 import * as schema from '@/db/schema';
-import { scheduledPosts, boards, users, auditLogs } from '@/db/schema';
+import { scheduledPosts, boards, users, auditLogs, events, teams } from '@/db/schema';
 import { createDraft, markReady, schedulePost, getPost } from '@/publishing/scheduled-posts';
 import { runPublishWorker } from '@/publishing/publish-worker';
 import type { Actor } from '@/auth/permissions';
@@ -176,6 +176,42 @@ suite('발행 워커 — dry-run 오케스트레이션 + 요약', () => {
     const post = await getPost(db, id);
     expect(post!.status).toBe('failed');
     expect(post!.failReason).toContain('{{장소}}');
+  });
+
+  // 회차 취소는 예약을 남겨 두므로, 발행 전에 취소한 회차의 공지가 대기열에 그대로 있을 수 있다.
+  it('봉사 회차가 취소된 공지는 게시하지 않고 failed 확정(blocked 집계)', async () => {
+    const id = await makeDuePost();
+    await db.delete(teams).where(eq(teams.name, 'PW-TEST-취소회차팀'));
+    const [team] = await db.insert(teams).values({ name: 'PW-TEST-취소회차팀', kind: 'activity' }).returning();
+    const [ev] = await db
+      .insert(events)
+      .values({ teamId: team!.id, title: '취소된 회차', eventDate: '2030-03-01', place: '테스트 쉼터', capacity: 10, status: 'canceled' })
+      .returning();
+    await db
+      .update(scheduledPosts)
+      .set({ eventId: ev!.id, publishAt: new Date(Date.now() - 30 * 86_400_000) })
+      .where(eq(scheduledPosts.id, id));
+    const written: string[] = [];
+    try {
+      const summary = await runPublishWorker(db, {
+        dryRun: true,
+        sleep: async () => {},
+        ...NO_REAL_MAIL,
+        cafeWrite: async (post) => {
+          written.push(post.id);
+          return { ok: true, status: 200, articleUrl: 'dry-run://ok', raw: {} };
+        },
+      });
+      expect(summary.blocked).toBeGreaterThanOrEqual(1);
+      expect(written).not.toContain(id);
+      const post = await getPost(db, id);
+      expect(post!.status).toBe('failed');
+      expect(post!.failReason).toContain('취소');
+    } finally {
+      await db.update(scheduledPosts).set({ eventId: null }).where(eq(scheduledPosts.id, id));
+      await db.delete(events).where(eq(events.id, ev!.id));
+      await db.delete(teams).where(eq(teams.id, team!.id));
+    }
   });
 
   it('code 999 주입 → failed 아님, scheduled 유지, 요약 waited 집계', async () => {

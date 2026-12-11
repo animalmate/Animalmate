@@ -67,6 +67,8 @@ suite('F1 — 템플릿 / 다건 예약 생성 / 미완성 점검', () => {
     await db.insert(boards).values({ menuid: MENUID, name: 'F1 게시판', botCanWrite: true });
     const [u] = await db.insert(users).values({ email: LEADER_EMAIL, name: '팀장' }).returning();
     await db.insert(teamMembers).values({ teamId, userId: u!.id, position: 'leader' });
+    // 실제 팀장단은 운영진 멤버십이 살아 있다. 미완성 점검 메일은 그런 팀장단에게만 간다(readiness-check).
+    await db.insert(memberships).values({ userId: u!.id, role: 'staff', termStart: '2026-01-01', termEnd: '2099-12-31', status: 'active' });
     board = { userId: u!.id, role: 'board', membershipActive: true, teams: [] };
     leader = { userId: u!.id, role: 'staff', membershipActive: true, teams: [{ teamId, position: 'leader', canEditNotice: false }] };
   });
@@ -179,6 +181,28 @@ suite('F1 — 템플릿 / 다건 예약 생성 / 미완성 점검', () => {
     expect(s2.alertsSent).toBe(0);
 
     await db.delete(scheduledPosts).where(eq(scheduledPosts.id, draft.id));
+  });
+
+  // 비활성화된 전직 팀장에게 미발행 공지 제목이 가면 안 된다(공지 {{팀장단}} 과 같은 조건).
+  it('미완성 점검: 멤버십이 꺼진 팀장에게는 보내지 않는다', async () => {
+    await db.update(memberships).set({ status: 'expired' }).where(eq(memberships.userId, leader.userId));
+    try {
+      // 팀장이 꺼진 뒤에도 남아 있는 그 팀의 미완성 예약(회장단이 만든 것으로 둔다).
+      const post = await createDraft(db, board, {
+        ownerType: 'team',
+        ownerId: teamId,
+        boardMenuid: MENUID,
+        title: '비활성 팀장 공지',
+        contentMd: '내용',
+        publishAt: new Date('2026-06-04T11:00:00Z'),
+      });
+      const { mailer, sent } = captureMailer();
+      await runReadinessCheck(db, { mailer, now: new Date('2026-06-01T00:00:00Z') });
+      expect(sent.some((m) => (Array.isArray(m.to) ? m.to.includes(LEADER_EMAIL) : m.to === LEADER_EMAIL))).toBe(false);
+      await db.delete(scheduledPosts).where(eq(scheduledPosts.id, post.id));
+    } finally {
+      await db.update(memberships).set({ status: 'active' }).where(eq(memberships.userId, leader.userId));
+    }
   });
 
   it('미완성 점검: 팀장단 미배정 팀 → 회장단 폴백 알림', async () => {

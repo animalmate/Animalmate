@@ -140,15 +140,9 @@ export const DEFAULT_APPLY_FORM: ApplyFormConfig = {
     englishName: f('영문 이름', '합격 시 외부 단체 가입에 필요한 내용으로, 불합격 시 폐기됩니다.', false),
   },
   genderOptions: ['남', '여'],
-  applyRouteOptions: [
-    '지인 소개',
-    '에브리타임',
-    '캠퍼스픽',
-    '인스타그램',
-    '외부봉사 경험',
-    'KT&G복지재단 협력동아리',
-    '기타',
-  ],
+  // 기수마다 바뀌는 외부 연계(예: 33기의 KT&G복지재단 협력동아리)는 기본값에 두지 않는다 — 새 기수는 이 기본값으로
+  // 시작하므로, 여기 두면 연계가 끝난 뒤에도 다음 기수 지원서에 그대로 따라 나간다.
+  applyRouteOptions: ['지인 소개', '에브리타임', '캠퍼스픽', '인스타그램', '외부봉사 경험', '기타'],
   expectedFrequencyOptions: ['매주 1회', '격주 1회', '달에 1번', '한 학기에 1번', '기타'],
   wishTeamOptions: ['1팀', '2팀', '3팀', '4팀', '5팀'],
   teamDescription: '',

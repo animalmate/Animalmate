@@ -8,6 +8,8 @@
 
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import type * as schema from '@/db/schema';
+import { events } from '@/db/schema';
+import { eq } from 'drizzle-orm';
 import { claimDuePosts, applyPublishResult, markUnpublishable, type ScheduledPost } from './scheduled-posts';
 import { classifyPublishResponse, type PublishResult } from './state-machine';
 import { renderForPublish } from './final-render';
@@ -154,6 +156,21 @@ export async function runPublishWorker(db: DB, deps: WorkerDeps = {}): Promise<P
       summary.failed += 1;
       failedNow.push({ title: post.title, reason });
       continue;
+    }
+
+    // 봉사 회차가 취소됐으면 그 공지는 내보내지 않는다. 회차 취소(`cancelEvent`)는 예약을 남겨 두므로,
+    // 발행 전에 취소한 회차의 공지가 그대로 대기열에 남아 있을 수 있다.
+    if (post.eventId) {
+      const [ev] = await db.select({ status: events.status }).from(events).where(eq(events.id, post.eventId)).limit(1);
+      if (ev?.status === 'canceled') {
+        const reason = '봉사 회차가 취소되어 공지를 내보내지 않았습니다.';
+        if (!(await markUnpublishable(db, post, reason))) continue; // 사이클 도중 취소됨
+        summary.processed += 1;
+        summary.blocked += 1;
+        summary.failed += 1;
+        failedNow.push({ title: post.title, reason });
+        continue;
+      }
     }
 
     // 발행 직전 최종 치환({{장소}}{{정원}} 등). events 가 값의 원천이므로 회차별 수정이 그대로 반영된다.

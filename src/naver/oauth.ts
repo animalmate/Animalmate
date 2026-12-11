@@ -27,7 +27,8 @@ export async function refreshAccessToken(p: RefreshParams): Promise<RefreshResul
     client_secret: p.clientSecret,
     refresh_token: p.refreshToken,
   });
-  const res = await fetch(`${TOKEN_URL}?${params.toString()}`, { method: 'GET' });
+  // 시간 상한은 카페 글쓰기와 같다(cafe-write.ts NAVER_TIMEOUT_MS 주석).
+  const res = await fetch(`${TOKEN_URL}?${params.toString()}`, { method: 'GET', signal: AbortSignal.timeout(20_000) });
   let raw: Record<string, unknown> = {};
   try {
     raw = (await res.json()) as Record<string, unknown>;

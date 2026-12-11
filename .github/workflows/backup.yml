@@ -46,15 +46,17 @@ jobs:
       token_days: ${{ steps.token.outputs.days }}
       token_expires: ${{ steps.token.outputs.expires }}
     steps:
+      # 이 잡은 운영 DIRECT_URL·백업 암호·백업 리포 토큰을 쥔다. 그래서 **npm 패키지를 하나도 설치하지 않는다** —
+      # 설치 스크립트가 도는 순간 그 패키지가 이 값들을 읽을 수 있다. 보존 정책 스크립트는 Node 내장 모듈만 쓰고
+      # Node 가 타입을 걷어 내 그대로 돈다. 이 리포에서 받는 것은 그 스크립트뿐이라 체크아웃 토큰도 남기지 않는다.
       - name: 메인 리포 체크아웃(보존 정책 스크립트용)
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-
-      - run: npm ci
 
       # Supabase 서버 버전보다 pg_dump 가 낮으면 거부당한다. PGDG 에서 17 클라이언트를 받는다.
       #
@@ -109,8 +111,12 @@ jobs:
             echo "::error::BACKUP_REPO_TOKEN 시크릿이 없다. 백업을 보관할 곳이 없으므로 실패시킨다."
             exit 1
           fi
-          # 토큰 값은 Actions 가 로그에서 자동 마스킹한다.
-          REPO="https://x-access-token:${BACKUP_REPO_TOKEN}@github.com/animalmate/animalmate-backups.git"
+          # 토큰을 디스크에 남기지 않는다. 주소에 넣으면 `backups/.git/config` 에 그대로 저장되고, 뒤 스텝에서
+          # 무엇이 돌든 읽을 수 있다. 이 스텝의 git 명령에만 인증 헤더를 환경변수로 준다.
+          AUTH="$(printf 'x-access-token:%s' "$BACKUP_REPO_TOKEN" | base64 -w0)"
+          echo "::add-mask::$AUTH"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH"
+          REPO="https://github.com/animalmate/animalmate-backups.git"
 
           # **클론을 먼저 시도하고, 실패한 이유를 보고 판단한다.**
           #
@@ -180,6 +186,8 @@ jobs:
       - name: 덤프·암호화
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          # TLS 필수. libpq 기본값(prefer)은 서버가 거절하면 평문으로 내려앉는다.
+          PGSSLMODE: require
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
         run: |
           set -euo pipefail
@@ -241,12 +249,19 @@ jobs:
           esac
 
       - name: 보존 정책 적용(최근 8주 + 매월 1일자 6개월)
-        run: npx tsx src/ops/prune-backups-cli.ts backups/dumps
+        run: node src/ops/prune-backups-cli.ts backups/dumps
 
       - name: 커밋·푸시
         working-directory: backups
+        env:
+          BACKUP_REPO_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
         run: |
           set -euo pipefail
+          # 토큰을 디스크에 남기지 않는다. 주소에 넣으면 `backups/.git/config` 에 그대로 저장되고, 뒤 스텝에서
+          # 무엇이 돌든 읽을 수 있다. 이 스텝의 git 명령에만 인증 헤더를 환경변수로 준다.
+          AUTH="$(printf 'x-access-token:%s' "$BACKUP_REPO_TOKEN" | base64 -w0)"
+          echo "::add-mask::$AUTH"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH"
           git config user.name "animalmate-backup-bot"
           git config user.email "bot@users.noreply.github.com"
           git add -A dumps

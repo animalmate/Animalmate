@@ -46,7 +46,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts # 설치 스크립트를 돌리지 않는다(.npmrc 와 같다)
 
       # select 하나에 npm ci 는 과해 보이지만, psql 로 때우면 운영 ref 가드(test/db-url.ts)와
       # 정지 진단이 빠진다. 시크릿이 잘못 꽂혀 운영을 깨우고 있는데 초록으로 도는 것이

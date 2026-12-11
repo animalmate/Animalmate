@@ -90,5 +90,7 @@ export function proxy(request: NextRequest): NextResponse {
 
 export const config = {
   // 정적 자산·이미지 최적화·파비콘은 제외(HTML·API 응답에만 적용).
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.png|.*\\.png$).*)'],
+  // `.png` 로 끝나는 경로를 빼는 것은 public 의 그림 때문이다 — **`/api/` 아래는 빼지 않는다.** 빼면 마지막 마디가
+  // `x.png` 인 API 요청(예: `/api/flash/x.png`)이 위 출처 검사(CSRF)를 건너뛴다.
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.png|(?!api/).*\\.png$).*)'],
 };

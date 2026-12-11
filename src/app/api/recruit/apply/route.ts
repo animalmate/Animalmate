@@ -1,15 +1,15 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/db/client';
 import { clientIp, consumeRateLimit, RateLimitError, RULES } from '@/http/rate-limit';
-import { getCohortById, listCohorts } from '@/recruit/cohorts';
+import { getPublicNoticeCohort } from '@/recruit/cohorts';
 import { submitApplicant, SubmissionRejectedError } from '@/recruit/applicants';
 import { recordAudit, buildAuditEntry } from '@/auth/audit';
-import { applicantEmailChangedMail, defaultMailer } from '@/auth/mailer';
+import { defaultMailer } from '@/auth/mailer';
+import { notifyApplicantEmailChanged } from '@/recruit/email-change-notice';
 import { internalError } from '@/http/errors';
 import { checkLength, InputTooLongError, LIMITS } from '@/http/input';
 import { isValidEmail } from '@/lib/email';
 import { isValidPhone } from '@/lib/phone';
-import { loggableError } from '@/http/error-text';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,30 +36,8 @@ function checkApplicantLengths(f: Record<string, string | null>): void {
   checkLength('다른 대외활동', f.otherActivities, LIMITS.purpose);
   checkLength('영문 이름', f.englishName, LIMITS.name);
   checkLength('가치관 주제', f.essayValuesTopic, LIMITS.name);
-  checkLength('자기소개', f.essayIntro, LIMITS.contentMd);
-  checkLength('가치관', f.essayValues, LIMITS.contentMd);
-}
-
-/**
- * 재제출로 연락받을 주소가 바뀌었을 때 **직전 주소**로 알린다.
- *
- * 주소 단위 발송 상한(`mailToAddress` — 가입·로그인과 같은 통)을 함께 쓴다: 이 알림 자체가
- * 남의 메일함을 채우는 도구가 되면 안 된다. 이름·전화를 아는 사람이 두 주소를 번갈아 넣으며
- * 재제출하면 알림이 그만큼 나가기 때문이다.
- *
- * 어떤 실패도 밖으로 던지지 않는다 — 알림을 못 보낸 것 때문에 지원서 접수가 실패하면 안 된다.
- */
-async function notifyEmailChanged(previousEmail: string): Promise<void> {
-  // 예전에 저장된 행에는 주소가 아닌 값이 들어 있을 수 있다(형식 검사 이전). 보낼 수 없는 곳에
-  // 보내려 하지 않는다.
-  if (!isValidEmail(previousEmail)) return;
-  try {
-    await consumeRateLimit(db, RULES.mailToAddress, previousEmail.trim().toLowerCase());
-    await defaultMailer().send(applicantEmailChangedMail(previousEmail));
-  } catch (e) {
-    if (e instanceof RateLimitError) return; // 상한에 걸린 것은 정상 동작이다
-    console.error('[recruit/apply] 이메일 변경 알림 발송 실패(접수는 계속)', loggableError(e));
-  }
+  checkLength('자기소개', f.essayIntro, LIMITS.essay);
+  checkLength('가치관', f.essayValues, LIMITS.essay);
 }
 
 export async function POST(req: Request): Promise<Response> {
@@ -89,19 +67,19 @@ export async function POST(req: Request): Promise<Response> {
       );
     }
 
-    let cohortId = String(body.cohortId ?? '').trim();
-
-    if (!cohortId) {
-      // 마감·폐기된 기수는 건너뛰고 접수 중인 최신 기수를 고른다.
-      // 예전엔 무조건 최신 기수를 집어서, 그 기수가 마감이면 접수 자체가 막혔다.
-      const activeList = await listCohorts();
-      const open = activeList.find((c) => !c.isClosed && !c.archivedStats);
-      if (!open) return NextResponse.json({ error: 'no_cohort', message: '현재 진행 중인 신입 모집 기수가 없습니다.' }, { status: 400 });
-      cohortId = open.id;
+    // 접수하는 기수는 **공개 화면이 보여 주는 그 기수**(공고 본문이 채워진 최신 기수) 하나뿐이다.
+    // 요청 본문의 기수를 그대로 믿으면 공고도 없는 준비 중 기수나, 마감 스위치를 켜지 않은 지난 기수에 지원서가 들어간다.
+    // 본문의 기수는 화면이 본 기수와 같은지만 확인한다(그 사이 공고가 바뀌었으면 새로고침하게).
+    const cohort = await getPublicNoticeCohort();
+    if (!cohort) return NextResponse.json({ error: 'no_cohort', message: '현재 진행 중인 신입 모집 기수가 없습니다.' }, { status: 400 });
+    const requested = String(body.cohortId ?? '').trim();
+    if (requested && requested !== cohort.id) {
+      return NextResponse.json(
+        { error: 'cohort_changed', message: '지금 접수 중인 기수가 아닙니다. 페이지를 새로고침한 뒤 다시 제출해 주세요.' },
+        { status: 400 }
+      );
     }
-
-    const cohort = await getCohortById(cohortId);
-    if (!cohort) return NextResponse.json({ error: 'not_found', message: '해당 기수를 찾을 수 없습니다.' }, { status: 404 });
+    const cohortId = cohort.id;
 
     if (cohort.isClosed) {
       return NextResponse.json(
@@ -179,8 +157,7 @@ export async function POST(req: Request): Promise<Response> {
     if (outcome.replaced) {
       // **내용은 남기지 않는다.** 자기소개서·연락처는 PII 라 기수 파기(`recruit/purge`)로 지워져야
       // 하는데, audit_logs 는 그 파기 범위 밖이다. 여기 본문을 복사하면 파기해도 사본이 남는다.
-      // 남길 값은 "언제 누구 지원서가 갈렸는가"와 **채점 뒤였는지**뿐이다 — 점수가 이미 있는데
-      // 내용이 바뀌었다면 채점자가 읽은 글과 지금 글이 다르다는 뜻이라 운영진이 알아야 한다.
+      // 남길 값은 "언제 누구 지원서가 갈렸는가"뿐이다(갈아 끼우는 것은 접수 상태·채점 전 지원서뿐이다 — 결정 194).
       // 지원자는 로그인하지 않으므로 actorUserId 는 null(= 공개 폼 본인 제출)이다.
       await recordAudit(
         db,
@@ -189,19 +166,23 @@ export async function POST(req: Request): Promise<Response> {
           action: 'recruit.applicant.resubmit',
           targetTable: 'recruit_applicants',
           targetId: outcome.applicantId,
-          before: { status: outcome.previousStatus, scoreCount: outcome.previousScoreCount },
           // 주소 자체는 싣지 않는다(위 주석 — PII 는 파기 범위 밖으로 나가면 안 된다).
           // **바뀌었다는 사실만** 남긴다. 결과 안내 메일이 갈 곳이 달라진 것이라 운영진이 알아야 한다.
           after: { cohortId, emailChanged: outcome.replacedEmail !== null },
-          // 채점이 끝난 지원서가 갈렸거나, 연락받을 주소가 바뀐 것은 눈에 띄어야 한다.
-          ...(outcome.previousScoreCount > 0 || outcome.replacedEmail ? { severity: 'high' as const } : {}),
+          // 연락받을 주소가 바뀐 것은 눈에 띄어야 한다.
+          ...(outcome.replacedEmail ? { severity: 'high' as const } : {}),
         })
       );
 
-      // 주소가 바뀌었으면 **직전 주소로** 알린다(mailer.ts applicantEmailChangedMail 주석).
-      // 접수 응답을 붙잡아 두지 않으려고 결과를 기다리되, 실패해도 접수는 성공으로 끝낸다 —
-      // 알림을 못 보낸 것이 지원자 잘못은 아니다.
-      if (outcome.replacedEmail) await notifyEmailChanged(outcome.replacedEmail);
+      // 주소가 바뀌었으면 **직전 주소로** 알린다(mailer.ts applicantEmailChangedMail 주석). 상한(지원자당·전체·수신 주소당)은
+      // 그 함수가 보고, 알림을 못 보내도 접수는 성공으로 끝낸다 — 알림을 못 보낸 것이 지원자 잘못은 아니다.
+      if (outcome.replacedEmail) {
+        await notifyApplicantEmailChanged(
+          db,
+          { mailer: defaultMailer(), secret: process.env.SESSION_SECRET ?? '' },
+          { cohortId, name: fields.name, phone: fields.phone, previousEmail: outcome.replacedEmail }
+        );
+      }
     }
 
     // 내부 id 는 내보내지 않는다 — 화면이 쓰지 않고, 이름+전화만으로 남의 지원서 id 를 캐는 통로가 된다.
@@ -210,6 +191,12 @@ export async function POST(req: Request): Promise<Response> {
   } catch (e) {
     if (e instanceof InputTooLongError) {
       return NextResponse.json({ error: 'too_long', message: e.message }, { status: 400 });
+    }
+    if (e instanceof SubmissionRejectedError && e.reason === 'full') {
+      return NextResponse.json(
+        { error: 'cohort_full', message: '이번 기수의 접수 인원이 가득 찼습니다. 운영진에게 문의해 주세요.' },
+        { status: 400 }
+      );
     }
     if (e instanceof SubmissionRejectedError) {
       return NextResponse.json(

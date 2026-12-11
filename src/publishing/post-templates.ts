@@ -36,15 +36,16 @@ export type UpdateTemplatePatch = Partial<
 >;
 
 // global 은 회장단만, team/personal 은 소유권(소유자/회장단) 검사.
-function authorizeTemplate(actor: Actor, ownerType: TemplateOwnerType, ownerId: string | null | undefined): void {
+/** 권한이 없으면 던진다. 허용이면 소유권 우회(회장단이 남의 양식) 여부를 돌려준다 — 감사에 [override] 로 남긴다. */
+function authorizeTemplate(actor: Actor, ownerType: TemplateOwnerType, ownerId: string | null | undefined): boolean {
   if (ownerType === 'global') {
     // 이 분기는 authorize 를 거치지 않으므로 "쓰기는 활성 멤버십 먼저"(authorize 첫 줄)를 여기서도 지킨다.
     if (!actor.membershipActive) throw new PermissionError('membership_inactive');
     if (!isPrivileged(actor.role)) throw new PermissionError('role_insufficient');
-    return;
+    return false;
   }
   if (!ownerId) throw new PermissionError('not_owner');
-  requireAuthorized(actor, { kind: 'template.manage', owner: { ownerType, ownerId } });
+  return requireAuthorized(actor, { kind: 'template.manage', owner: { ownerType, ownerId } }).override;
 }
 
 /**
@@ -128,7 +129,7 @@ export async function listUsableTemplates(db: Database, actor: Actor): Promise<P
 
 export async function createTemplate(db: Db, actor: Actor, input: CreateTemplateInput): Promise<PostTemplate> {
   const ownerId = input.ownerType === 'global' ? null : input.ownerId;
-  authorizeTemplate(actor, input.ownerType, ownerId);
+  const override = authorizeTemplate(actor, input.ownerType, ownerId);
   const [row] = await db
     .insert(postTemplates)
     .values({
@@ -146,7 +147,7 @@ export async function createTemplate(db: Db, actor: Actor, input: CreateTemplate
     .returning();
   await recordAudit(
     db,
-    buildAuditEntry({ actorUserId: actor.userId, action: 'template.create', targetTable: 'post_templates', targetId: row!.id, after: row })
+    buildAuditEntry({ actorUserId: actor.userId, action: 'template.create', targetTable: 'post_templates', targetId: row!.id, after: row, override })
   );
   return row!;
 }
@@ -154,7 +155,7 @@ export async function createTemplate(db: Db, actor: Actor, input: CreateTemplate
 export async function updateTemplate(db: Db, actor: Actor, id: string, patch: UpdateTemplatePatch): Promise<PostTemplate> {
   const before = await getTemplate(db, id);
   if (!before) throw new Error(`post_template not found: ${id}`);
-  authorizeTemplate(actor, before.ownerType as TemplateOwnerType, before.ownerId);
+  const override = authorizeTemplate(actor, before.ownerType as TemplateOwnerType, before.ownerId);
   const set: Partial<PostTemplate> = { updatedBy: actor.userId, updatedAt: new Date() };
   if (patch.name !== undefined) set.name = patch.name;
   if (patch.titleTemplate !== undefined) set.titleTemplate = patch.titleTemplate;
@@ -166,7 +167,7 @@ export async function updateTemplate(db: Db, actor: Actor, id: string, patch: Up
   const [row] = await db.update(postTemplates).set(set).where(eq(postTemplates.id, id)).returning();
   await recordAudit(
     db,
-    buildAuditEntry({ actorUserId: actor.userId, action: 'template.update', targetTable: 'post_templates', targetId: id, before, after: row })
+    buildAuditEntry({ actorUserId: actor.userId, action: 'template.update', targetTable: 'post_templates', targetId: id, before, after: row, override })
   );
   return row!;
 }
@@ -175,10 +176,10 @@ export async function updateTemplate(db: Db, actor: Actor, id: string, patch: Up
 export async function deleteTemplate(db: Db, actor: Actor, id: string): Promise<void> {
   const before = await getTemplate(db, id);
   if (!before) throw new Error(`post_template not found: ${id}`);
-  authorizeTemplate(actor, before.ownerType as TemplateOwnerType, before.ownerId);
+  const override = authorizeTemplate(actor, before.ownerType as TemplateOwnerType, before.ownerId);
   await db.delete(postTemplates).where(eq(postTemplates.id, id));
   await recordAudit(
     db,
-    buildAuditEntry({ actorUserId: actor.userId, action: 'template.delete', targetTable: 'post_templates', targetId: id, before })
+    buildAuditEntry({ actorUserId: actor.userId, action: 'template.delete', targetTable: 'post_templates', targetId: id, before, override })
   );
 }

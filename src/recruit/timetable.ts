@@ -8,6 +8,8 @@
 // 시간대에 따라 표가 달라지면 안 된다(공지에 붙일 표라 더욱). 덕분에 테스트도 기계 시간대와
 // 무관하게 같은 값이 나온다.
 
+import { tsvCell, tsvRow } from '@/lib/tsv';
+
 const KST = 'Asia/Seoul';
 
 const dateFmt = new Intl.DateTimeFormat('ko-KR', {
@@ -230,21 +232,21 @@ function buildDay(
 export function timetableToTsv(days: TimetableDay[]): string {
   const lines: string[] = [];
   for (const day of days) {
-    lines.push(day.dateLabel);
+    lines.push(tsvCell(day.dateLabel));
     for (const track of day.tracks) {
       const header = [
         track.label,
         ...Array.from({ length: day.interviewerCols }, (_, i) => `면접관${i + 1}`),
         ...Array.from({ length: day.applicantCols }, (_, i) => `면접자${i + 1}`),
       ];
-      lines.push(header.join('\t'));
+      lines.push(tsvRow(header));
       for (const row of track.rows) {
         const cells = [
           row.timeLabel,
           ...pad(row.interviewers, day.interviewerCols),
           ...pad(row.applicants, day.applicantCols),
         ];
-        lines.push(cells.join('\t'));
+        lines.push(tsvRow(cells));
       }
       lines.push('');
     }

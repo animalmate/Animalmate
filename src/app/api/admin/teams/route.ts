@@ -19,6 +19,7 @@ export async function GET(): Promise<Response> {
 export async function POST(req: Request): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!isPrivileged(actor.role)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   try {
     const b = await req.json();
     const kind: TeamKind = b.kind === 'functional' ? 'functional' : 'activity';

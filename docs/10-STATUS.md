@@ -284,6 +284,7 @@
 | Actions `backup.yml` | 주 1회 + 매월 1일 | pg_dump → GPG(AES256) → 비공개 리포. 실패 시 이슈 자동 생성. **백업 토큰 만료 30일 전에도 이슈가 생긴다**(결정 184) |
 | Actions `keepalive.yml` | 매주 수요일 | 60일 비활성으로 스케줄이 꺼지는 것 방지(45일 넘으면 빈 커밋). 2026-11-30 까지는 월 1회였는데 그걸로는 60일 한도가 보장되지 않았다(결정 173) |
 | Actions `keepalive-test-db.yml` | 3일마다 | 테스트 DB 에 select 하나 — 7일 미사용 정지 방지. 실패 시 이슈 자동 생성(**정지는 사람이 Restore**) |
+| Actions `ci.yml` 의 `automerge` | Dependabot PR 마다 | 보안 업데이트 PR 을 테스트 통과 뒤 자동 병합(운영 의존성의 호환 범위 안 올림만). 거부한 PR 은 사유 코멘트와 함께 열어 둔다(결정 190) |
 
 > Vercel Cron 은 **금지**(Hobby 는 하루 1회 + 시각 미보장). `vercel.json` 에 crons 없음.
 > 라우트 이름 `draft-generate` 는 옛 기능에서 온 것으로 **하는 일과 다르다**(잡 재등록 회피).

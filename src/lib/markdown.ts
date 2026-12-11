@@ -33,6 +33,27 @@ export function isInternalHref(href: string): boolean {
   return href.startsWith('/') && !/^\/[/\\]/.test(href);
 }
 
+/**
+ * 챗봇 답변에서 링크로 그려도 되는 바깥 호스트(07-DECISIONS 195). **호스트 이름이 정확히 같을 때만**이다 —
+ * `cafe.naver.com.evil.example` 이나 `evil.example/?cafe.naver.com` 은 아니다.
+ * 챗봇은 부원이 쓴 번개 글·가이드북 본문을 읽어 답을 만들기 때문에, 그 글에 심어 둔 주소가 공식 답변의 링크로 뜰 수 있다.
+ * 프롬프트로 막는 것은 보장이 되지 않아 화면이 막는다. 챗봇이 다른 공식 주소를 안내해야 하면 여기에 더한다.
+ * 지금 목록: 네이버 카페(공지), 동아리 공식 인스타그램·카카오톡 채널(문의 창구 — `src/org/channels.ts`).
+ */
+export const CHAT_LINK_HOSTS: readonly string[] = ['cafe.naver.com', 'm.cafe.naver.com', 'www.instagram.com', 'pf.kakao.com'];
+
+/** 챗봇 답변에서 클릭 가능한 링크로 그려도 되는 주소인가 — 사이트 안 경로, 또는 허용 호스트의 https 주소. */
+export function isChatLinkAllowed(href: string): boolean {
+  if (isInternalHref(href)) return true;
+  let u: URL;
+  try {
+    u = new URL(href);
+  } catch {
+    return false;
+  }
+  return u.protocol === 'https:' && !u.username && !u.password && CHAT_LINK_HOSTS.includes(u.hostname.toLowerCase());
+}
+
 /** 인라인 파싱 — 굵게/기울임/코드/링크. 재귀로 중첩(굵게 안의 링크 등)을 처리한다. */
 export function parseInline(text: string): Inline[] {
   const out: Inline[] = [];

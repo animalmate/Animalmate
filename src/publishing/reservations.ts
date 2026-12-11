@@ -98,11 +98,10 @@ export async function findSlotConflict(
 
 export async function createReservation(db: Db, actor: Actor, input: CreateReservationInput): Promise<ScheduledPost> {
   // 일반(개인) 공지 = post.create(운영진). 봉사(팀) 공지 = 팀 소유 스코프(팀장은 소속 팀만, 회장단 override).
-  if (input.kind === 'volunteer') {
-    requireAuthorized(actor, { kind: 'recurring.manage', owner: { ownerType: 'team', ownerId: input.teamId } });
-  } else {
-    requireAuthorized(actor, { kind: 'post.create' });
-  }
+  const { override } =
+    input.kind === 'volunteer'
+      ? requireAuthorized(actor, { kind: 'recurring.manage', owner: { ownerType: 'team', ownerId: input.teamId } })
+      : requireAuthorized(actor, { kind: 'post.create' });
 
   // 게시판 게이트: 등록·활성·봇 쓰기 허용된 게시판에만 예약할 수 있다(레지스트리는 회장단만 관리).
   if (!(await getWritableBoard(db, input.boardMenuid))) throw new BoardNotWritableError(input.boardMenuid);
@@ -127,7 +126,7 @@ export async function createReservation(db: Db, actor: Actor, input: CreateReser
         status: 'draft',
       })
       .returning();
-    await recordAudit(db, buildAuditEntry({ actorUserId: actor.userId, action: 'post.create', targetTable: 'scheduled_posts', targetId: post!.id, after: post }));
+    await recordAudit(db, buildAuditEntry({ actorUserId: actor.userId, action: 'post.create', targetTable: 'scheduled_posts', targetId: post!.id, after: post, override }));
     await autoDetermineStatus(db, post!.id);
     const [updated] = await db.select().from(scheduledPosts).where(eq(scheduledPosts.id, post!.id)).limit(1);
     return updated!;
@@ -161,7 +160,7 @@ export async function createReservation(db: Db, actor: Actor, input: CreateReser
         status: 'draft',
       })
       .returning();
-    await recordAudit(tx, buildAuditEntry({ actorUserId: actor.userId, action: 'post.create', targetTable: 'scheduled_posts', targetId: post!.id, after: { eventId: ev!.id } }));
+    await recordAudit(tx, buildAuditEntry({ actorUserId: actor.userId, action: 'post.create', targetTable: 'scheduled_posts', targetId: post!.id, after: { eventId: ev!.id }, override }));
     await autoDetermineStatus(tx, post!.id);
     const [updated] = await tx.select().from(scheduledPosts).where(eq(scheduledPosts.id, post!.id)).limit(1);
     return updated!;
@@ -221,10 +220,12 @@ export async function createReservationsMulti(
   if (occurrences.length > MAX_OCCURRENCES) {
     throw new Error(`한 번에 만들 수 있는 예약은 최대 ${MAX_OCCURRENCES}건입니다.`);
   }
-  // 봉사 공지면 팀장단 명단(자동+수동)을 한 번만 조회.
-  let leaders = '';
-  if (shared.kind === 'volunteer' && shared.teamId) {
-    leaders = await composeTeamLeaders(db, shared.teamId);
+  // 권한부터 본다. 아래 시각 충돌 조회는 겹친 예약의 **제목**을 응답에 싣고, 모든 회차가 겹치면
+  // createReservation(권한 검사)까지 가지 않는다.
+  if (shared.kind === 'volunteer') {
+    requireAuthorized(actor, { kind: 'recurring.manage', owner: { ownerType: 'team', ownerId: String(shared.teamId ?? '') } });
+  } else {
+    requireAuthorized(actor, { kind: 'post.create' });
   }
   // 양식의 기본 장소·정원(장소별 양식). 없으면 null 로 두고 예약 수정에서 채운다.
   // templateId 는 요청 본문에서 오므로 "이 사용자가 쓸 수 있는 양식인지"를 확인한다.
@@ -254,7 +255,8 @@ export async function createReservationsMulti(
     if (shared.kind === 'volunteer') {
       Object.assign(vars, dateVars(occ.eventDate));
       if (occ.meetTime) vars['집합시간'] = occ.meetTime;
-      if (leaders) vars['팀장단'] = leaders;
+      // {{팀장단}} 은 여기서 채우지 않는다 — 발행 직전에 그때의 팀장단으로 채운다(final-render.ts publishVars).
+      // 만들 때 본문에 굳히면, 그 뒤 비활성화·탈퇴한 팀장의 이름과 전화번호가 남은 예약으로 계속 카페에 나간다.
     } else if (occ.publishAt) {
       Object.assign(vars, dateVars(kstDateStr(occ.publishAt)));
     }
@@ -316,7 +318,7 @@ export interface UpdateReservationPatch {
 export async function updateReservation(db: Db, actor: Actor, id: string, patch: UpdateReservationPatch): Promise<void> {
   const [post] = await db.select().from(scheduledPosts).where(eq(scheduledPosts.id, id)).limit(1);
   if (!post) throw new Error(`scheduled_post not found: ${id}`);
-  requireAuthorized(actor, { kind: 'post.modify', owner: { ownerType: post.ownerType, ownerId: post.ownerId } });
+  const { override } = requireAuthorized(actor, { kind: 'post.modify', owner: { ownerType: post.ownerType, ownerId: post.ownerId } });
   if (post.status === 'published') throw new Error('발행된 예약은 수정할 수 없습니다.');
   // 워커가 이미 집어 간 글은 지금 카페로 나가는 중이다 — 이 시점의 수정은 반영되지 않으므로 막는다.
   if (post.status === 'publishing') throw new Error('지금 업로드 중인 예약은 수정할 수 없습니다.');
@@ -344,7 +346,7 @@ export async function updateReservation(db: Db, actor: Actor, id: string, patch:
 
   await recordAudit(
     db,
-    buildAuditEntry({ actorUserId: actor.userId, action: 'post.update', targetTable: 'scheduled_posts', targetId: id, after: patch })
+    buildAuditEntry({ actorUserId: actor.userId, action: 'post.update', targetTable: 'scheduled_posts', targetId: id, after: patch, override })
   );
 
   // 수정 후 필수 항목 충족 여부에 따라 상태 자동 판정 (scheduled / draft)
@@ -393,9 +395,10 @@ export function computeMissing(
     if (!ev) {
       m.push('봉사회차');
     } else {
+      if (ev.status === 'canceled') m.push('취소된 회차');
       if (ev.eventDate == null) m.push('일시');
       if (!ev.place?.trim()) m.push('장소');
-      if (ev.capacity == null) m.push('정원');
+      if (ev.capacity == null || ev.capacity <= 0) m.push('정원');
     }
   }
   for (const k of unresolvedKeys) {
@@ -422,7 +425,11 @@ export async function autoDetermineStatus(db: Db, id: string): Promise<{ status:
   const nextStatus = missing.length === 0 ? 'scheduled' : 'draft';
 
   if (post.status !== nextStatus && post.status !== 'failed') {
-    await db.update(scheduledPosts).set({ status: nextStatus, updatedAt: new Date() }).where(eq(scheduledPosts.id, id));
+    // 읽은 상태 그대로일 때만 — 그 사이 워커가 점유(publishing)했으면 건드리지 않는다.
+    await db
+      .update(scheduledPosts)
+      .set({ status: nextStatus, updatedAt: new Date() })
+      .where(and(eq(scheduledPosts.id, id), eq(scheduledPosts.status, post.status)));
   }
   return { status: post.status === 'failed' ? 'failed' : nextStatus, missing };
 }

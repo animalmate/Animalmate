@@ -7,7 +7,7 @@ export const SNS_HANDLE = '@Animalmate_';
 export const INSTAGRAM_URL = 'https://www.instagram.com/animalmate_/';
 
 // 카카오톡 채널 주소는 검색용 아이디(@Animalmate_)와 다르다 — 짐작하면 404 로 간다.
-export const KAKAO_CHANNEL_URL = 'http://pf.kakao.com/_xlxfbgn';
+export const KAKAO_CHANNEL_URL = 'https://pf.kakao.com/_xlxfbgn';
 
 export const CONTACT_CHANNELS = [
   { label: '인스타그램', href: INSTAGRAM_URL },

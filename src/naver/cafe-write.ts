@@ -55,6 +55,12 @@ export function formatContentForCafe(content: string): string {
   return escaped.replace(/\r?\n/g, '<br>');
 }
 
+/**
+ * 네이버 호출 한 번의 시간 상한. 응답 없이 매달리면 발행 함수가 플랫폼 한도(300초)에 죽고, 그러면 재시도 횟수도 오르지
+ * 않아 `failed`·알림 없이 같은 일이 반복된다. 시간이 넘으면 예외가 되어 워커가 보통 오류처럼 재시도·실패 처리한다.
+ */
+export const NAVER_TIMEOUT_MS = 20_000;
+
 /** 카페에 글을 게시한다. dryRun(기본 true)이면 네트워크 호출 없이 시뮬레이션 결과를 반환. */
 export async function postArticle(
   params: CafeWriteParams,
@@ -84,7 +90,7 @@ export async function postArticle(
       // Node 의 Uint8Array<ArrayBufferLike> 를 BlobPart 로 취급(런타임 정상, 타입만 캐스트).
       form.append('image', new Blob([img.bytes as unknown as BlobPart], { type: img.contentType }), img.filename);
     }
-    res = await fetch(url, { method: 'POST', headers, body: form });
+    res = await fetch(url, { method: 'POST', headers, body: form, signal: AbortSignal.timeout(NAVER_TIMEOUT_MS) });
   } else {
     const body = new URLSearchParams();
     body.set('subject', encodeURIComponent(params.subject));
@@ -93,6 +99,7 @@ export async function postArticle(
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
+      signal: AbortSignal.timeout(NAVER_TIMEOUT_MS),
     });
   }
 

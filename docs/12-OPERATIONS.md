@@ -63,6 +63,10 @@ npm test                 # 순수 로직 단위 테스트
 npm run dev              # 개발 서버 (http://localhost:3000)
 ```
 
+`.npmrc` 가 패키지 **설치 스크립트를 돌리지 않는다**(`ignore-scripts=true` — 공급망 공격 대부분이 이 경로로 실행된다).
+지금 의존성은 설치 스크립트 없이 전부 동작한다. 새로 넣은 패키지가 "바이너리가 없다"며 실패하면 설치 스크립트가 필요한
+패키지다 — 그 패키지가 정말 필요한지 먼저 보고, 필요하면 `npm rebuild <패키지>` 로 **그것만** 돌린다. 설정을 끄지 않는다.
+
 ### 환경 변수(요약 — 전체는 `env.example`)
 
 - `DATABASE_URL` — 런타임 쿼리용 Postgres(트랜잭션 풀러 6543). 서버 전용.
@@ -183,6 +187,23 @@ RLS 테스트는 GitHub 리포 Settings > Secrets and variables > Actions의 `SU
 > 않은 채 CI 가 통과했다. 지금은 `test/db-url.ts`·`gemini-env.ts`·`rls-env.ts` 가 **CI 에서는
 > 하드 실패**한다(로컬만 skip 허용). 의심되면 소요시간이 아니라 **테스트 개수**로 판별한다.
 
+### 보안 패치 자동 병합 (Dependabot)
+
+Dependabot 이 연 보안 업데이트 PR 은 `test` 잡이 통과하면 `automerge` 잡이 사람 없이 병합하고, Vercel 이 바로 배포한다
+(07-DECISIONS 190). 병합 대상은 **운영에 실리는 의존성의 호환 범위 안 올림**뿐이고, 판정 기준은
+`src/ops/dependabot-gate.ts` 한 곳에 있다.
+
+- **PR 이 열린 채 남아 있으면** 판정이 거부한 것이다. PR 코멘트에 사유가 적혀 있다(메이저 올림, 개발 도구만 바뀜,
+  설치 스크립트가 새로 생김 등). 내용을 확인한 뒤 직접 병합하거나 닫는다. 급한 것은 운영 의존성의 메이저 올림이다 —
+  보안 수정이 다음 메이저에만 실렸다는 뜻일 수 있다.
+- **PR 이 빨간 채로 남아 있으면** 올린 버전에서 테스트가 깨졌거나, Dependabot 시크릿(`TEST_DATABASE_URL`·
+  `GEMINI_API_KEY`)이 없거나 죽은 것이다. Dependabot 이 띄운 워크플로는 Actions 시크릿이 아니라
+  **Settings > Secrets and variables > Dependabot** 의 값을 받는다 — 테스트 DB 비밀번호나 Gemini 키를 바꾸면 **두 곳 다** 바꾼다.
+- **PR 이 아예 생기지 않으면** Settings > Advanced Security 의 Dependabot security updates 가 꺼진 것이다.
+- 자동 병합된 커밋에는 push CI 가 돌지 않는다(`GITHUB_TOKEN` 으로 한 병합은 워크플로를 띄우지 않는다). 검증은 PR 에서 끝났다.
+- 배포 뒤 화면이 깨졌으면 Vercel > Deployments 에서 이전 배포를 **Instant Rollback** 하고, 해당 커밋을 되돌린다.
+- Dependabot **version updates 는 켜지 않는다**(`.github/dependabot.yml` 에 npm 항목을 만들지 않는다).
+
 ## 라이선스
 
 비영리 동아리 내부 운영용. 별도 명시 전까지 All rights reserved.
@@ -266,6 +287,6 @@ select cron.schedule('purge-cron-history', '30 19 * * *',   -- UTC 19:30 = KST 0
 
 ### 인증
 
-- 가입: 이메일 + 학기 가입코드 → 6자리 이메일 OTP → 검증 → 회원 생성.
+- 가입: 이메일 + 학기 가입코드 → 8자리 이메일 OTP → 검증 → 회원 생성.
 - 로그인: 이메일 → OTP → 세션(JWT 쿠키). 계정 열거 방지.
 - 이메일 발송은 `SMTP_*`(Gmail) 설정 시 실발송, 없으면 dry(발송 생략).

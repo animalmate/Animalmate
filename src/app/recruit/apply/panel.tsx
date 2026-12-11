@@ -6,6 +6,16 @@ import { Icon } from '@/components/icon';
 import { CursorDog } from '@/components/cursor-dog';
 import { isFieldOn, type ApplyFormConfig, type FieldKey } from '@/recruit/apply-form';
 import { CONSENT_LABEL } from '@/legal/privacy';
+import { LIMITS } from '@/http/input';
+
+/** 자기소개서 칸 아래 글자 수. 서버 상한(LIMITS.essay)에 닿기 전에 보이게 한다. */
+function EssayCount({ value }: { value: string }) {
+  return (
+    <p className="text-right text-xs text-ink-500">
+      {value.length.toLocaleString()} / {LIMITS.essay.toLocaleString()}자
+    </p>
+  );
+}
 
 interface CohortSummary {
   id: string;
@@ -482,9 +492,11 @@ export function PublicRecruitApplyPanel({
                     <Textarea
                       rows={7}
                       placeholder="자유롭게 작성해 주세요."
+                      maxLength={LIMITS.essay}
                       value={form.essayIntro}
                       onChange={(e) => set('essayIntro', e.target.value)}
                     />
+                    <EssayCount value={form.essayIntro} />
                   </Field>
                 )}
 
@@ -508,9 +520,11 @@ export function PublicRecruitApplyPanel({
                       <Textarea
                         rows={7}
                         placeholder="선택한 주제에 대한 생각을 자유롭게 작성해 주세요."
+                        maxLength={LIMITS.essay}
                         value={form.essayValues}
                         onChange={(e) => set('essayValues', e.target.value)}
                       />
+                      <EssayCount value={form.essayValues} />
                     </div>
                   </Field>
                 )}

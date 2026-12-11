@@ -92,9 +92,9 @@ describe('지원자 공개 스위치 규칙', () => {
 
   // 이 규칙이 존재하는 이유 자체를 고정한다 — 금지한 조합에서 조회 화면이 실제로 거짓말을 한다.
   describe('규칙이 막는 실제 증상', () => {
-    it('면접 비공개 + 결과 공개였다면 면접 불참자가 "심사 중"으로 보인다', () => {
-      expect(visibleLookupResult('interview_noshow', false, true).stage).toBe('under_review');
-      expect(visibleLookupResult('doc_fail', false, true).stage).toBe('under_review');
+    it('면접 비공개 + 결과 공개였다면 면접 불참자가 끝나지 않은 사람("접수 완료")으로 보인다', () => {
+      expect(visibleLookupResult('interview_noshow', false, true).stage).toBe('received');
+      expect(visibleLookupResult('doc_fail', false, true).stage).toBe('received');
     });
 
     it('규칙이 강제하는 조합(둘 다 공개)에서는 제 단계로 보인다', () => {

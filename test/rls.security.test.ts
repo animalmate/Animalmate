@@ -27,7 +27,7 @@ type PublicTable = { tablename: string; rowsecurity: boolean };
 
 // public 스키마의 모든 테이블 + RLS 활성화 여부를 DB 에서 직접 읽는다(권위 있는 목록).
 async function listPublicTables(): Promise<PublicTable[]> {
-  const sql = postgres(DIRECT_URL!, { prepare: false, max: 1 });
+  const sql = postgres(DIRECT_URL!, { prepare: false, max: 1, ssl: 'require' });
   try {
     return await sql<PublicTable[]>`
       SELECT tablename, rowsecurity

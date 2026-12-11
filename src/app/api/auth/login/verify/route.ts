@@ -2,7 +2,8 @@ import { db } from '@/db/client';
 import { AuthError, verifyLogin } from '@/auth/auth-service';
 import { authErrorResponse, jsonWithSession, requireSecret } from '@/auth/route-helpers';
 import { defaultMailer } from '@/auth/mailer';
-import { consumeRateLimit, refundRateLimit, resetRateLimit, clientIp, RULES } from '@/http/rate-limit';
+import { consumeRateLimit, refundRateLimit, clientIp, RULES } from '@/http/rate-limit';
+import { consumeOtpVerifyBudget, resetOtpVerifyBudget } from '@/auth/otp-attempts';
 import { LIMITS, checkLength } from '@/http/input';
 import { isValidEmail, normalizeEmail } from '@/lib/email';
 
@@ -22,7 +23,7 @@ export async function POST(req: Request): Promise<Response> {
     // 검증 전 값을 그대로 식별자로 쓰면 이상한 값 하나로 그 통을 건너뛸 수 있었다(2026-10-17 감사).
     checkLength('이메일', addr, LIMITS.email);
     if (!isValidEmail(addr)) throw new AuthError('otp_invalid');
-    await consumeRateLimit(db, RULES.otpVerifyEmail, addr);
+    await consumeOtpVerifyBudget(db, addr, requireSecret()); // 주소 단위 시간·하루 상한
     const { token, userId, role } = await verifyLogin(
       db,
       { email: addr, code: String(code ?? '') },
@@ -32,7 +33,7 @@ export async function POST(req: Request): Promise<Response> {
     // 로그인하는 것만으로 남의 주소에 쌓은 실패를 지울 수 있었다(2026-10-17 감사, 결정 169).
     // 주소 통은 코드를 맞힌 사람이 곧 주인이라 지워도 된다.
     await refundRateLimit(db, RULES.otpVerify, ip);
-    await resetRateLimit(db, RULES.otpVerifyEmail, addr);
+    await resetOtpVerifyBudget(db, addr);
     return jsonWithSession({ ok: true, userId, role }, token);
   } catch (e) {
     return authErrorResponse(e);

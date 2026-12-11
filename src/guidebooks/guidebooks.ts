@@ -11,7 +11,7 @@
 
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '@/db/types';
-import { CLUB_GUIDEBOOK_ID, clubGuidebooks, teamGuidebooks, teams, users, documents } from '@/db/schema';
+import { CLUB_GUIDEBOOK_ID, clubGuidebooks, teamGuidebooks, teams, users, documents, docChunks } from '@/db/schema';
 import type { Actor } from '@/auth/permissions';
 import { authorize } from '@/auth/permissions';
 import { requireAuthorized } from '@/auth/guard';
@@ -172,8 +172,8 @@ export async function registerUpload(
     fileBytes: bytes,
     uploadedBy: actor.userId,
     updatedAt: new Date(),
-    // 파일을 갈았으니 이전 본문은 더 이상 이 파일의 것이 아니다. 다만 documentId 는 유지해
-    // 확인을 마칠 때 같은 문서 행을 덮어쓴다(검색에 옛 본문이 남지 않게).
+    // 파일을 갈았으니 이전 본문은 더 이상 이 파일의 것이 아니다. documentId 는 유지해 확인을 마칠 때
+    // 같은 문서 행을 덮어쓴다(옛 본문의 검색 조각은 아래에서 지운다).
     documentId: before?.documentId ?? null,
   };
 
@@ -183,6 +183,9 @@ export async function registerUpload(
     .insert(teamGuidebooks)
     .values(opening)
     .onConflictDoUpdate({ target: teamGuidebooks.teamId, set: opening });
+
+  // 지우지 않으면 화면은 "챗봇 미반영"인데 벡터 검색은 새 본문을 확인할 때까지(추출이 실패하면 무기한) 옛 본문을 집는다.
+  if (before?.documentId) await db.delete(docChunks).where(eq(docChunks.documentId, before.documentId));
 
   // 옛 파일은 새 행이 저장된 뒤에 지운다(먼저 지우면 저장이 실패했을 때 둘 다 잃는다).
   if (before && before.storagePath !== input.path) await deleteGuidebook(before.storagePath);

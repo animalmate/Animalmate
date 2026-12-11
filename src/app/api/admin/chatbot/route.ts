@@ -37,6 +37,9 @@ export async function GET(): Promise<Response> {
 export async function PATCH(req: Request): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  // 쓰기마다 setSetting 이 권한을 보지만, 바꿀 값이 없는 요청(`{}`)은 그 검사를 한 번도 지나지 않고
+  // 아래에서 사용량·설정을 돌려준다. 응답 자체가 회장단 전용이라 GET 과 같이 맨 앞에서 막는다.
+  if (!isPrivileged(actor.role)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   try {
     const b = await req.json();
     if (typeof b.enabled === 'boolean') await setSetting(db, actor, SETTING_KEYS.enabled, b.enabled);

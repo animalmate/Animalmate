@@ -9,6 +9,7 @@ import {
   NotReadyError,
   NoEventError,
   PostNotCancelableError,
+  PostBusyError,
 } from '@/publishing/scheduled-posts';
 import { PermissionError } from '@/auth/guard';
 import { internalError } from '@/http/errors';
@@ -40,6 +41,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (e instanceof NotReadyError) return NextResponse.json({ error: 'not_ready', missing: e.missing }, { status: 422 });
     if (e instanceof NoEventError) return NextResponse.json({ error: 'no_event', message: e.message }, { status: 400 });
     if (e instanceof PostNotCancelableError) return NextResponse.json({ error: 'not_cancelable', message: e.message }, { status: 409 });
+    if (e instanceof PostBusyError) return NextResponse.json({ error: 'post_busy', message: e.message }, { status: 409 });
     return internalError('POST /api/reservations/[id]/action', e);
   }
 }

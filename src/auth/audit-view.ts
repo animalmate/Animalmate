@@ -116,6 +116,7 @@ export const ACTION_LABEL: Record<string, string> = {
 
   'joincode.issue': '가입코드 발급',
   'session.revoke_all': '세션 전부 끊음',
+  'session.otp_daily_cap': '로그인 코드 하루 실패 상한 도달',
   'settings.update': '설정 바꿈',
 
   'schedule.create': '일정 등록',
@@ -137,6 +138,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'recruit.cohort.create': '기수 만듦',
   'recruit.cohort.delete': '기수 지움',
   'recruit.cohort.closeSwitch': '모집 마감 스위치',
+  'recruit.notice.update': '모집 공고·안내 고침',
   'recruit.cohort.publicSwitch': '지원자 공개 스위치',
   'recruit.applicant.status': '지원자 상태 바꿈',
   'recruit.applicant.bulkStatus': '지원자 상태 일괄 확정',

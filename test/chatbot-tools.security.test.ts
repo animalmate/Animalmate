@@ -7,8 +7,9 @@ import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { and, eq, inArray } from 'drizzle-orm';
 import * as schema from '@/db/schema';
-import { events, teams, scheduledPosts, boards, users } from '@/db/schema';
-import { listUpcomingSessions, getSessionsOnDate } from '@/rag/tools';
+import { events, teams, scheduledPosts, boards, users, documents, teamGuidebooks } from '@/db/schema';
+import { listUpcomingSessions, getSessionsOnDate, getTeamGuidebook } from '@/rag/tools';
+import type { Actor } from '@/auth/permissions';
 import { TEST_DATABASE_URL } from './db-url';
 
 const suite = describe;
@@ -101,5 +102,57 @@ suite('챗봇 봉사 tool — 취소 아님 + 장소 있음만 노출', () => {
   it('연결된 예약이 없는 회차는 upload 가 null', async () => {
     const found = (await listUpcomingSessions(db, { now: new Date('2099-07-01') })).find((s) => s.place === '보호소B');
     expect(found!.upload).toBeNull();
+  });
+});
+
+// 가이드북 tool 은 벡터 검색과 같은 공개 범위 규칙을 따라야 한다(규칙 #3). 가이드북 문서는 member 로 저장되지만
+// 회장단이 문서 API 로 등급을 바꿀 수 있어, 저장 규칙에 기대면 부원에게 상위 등급 본문이 나간다.
+suite('챗봇 가이드북 tool — 질문자 등급 이하 문서만', () => {
+  const GB_TEAM = 'TOOLTEST_가이드북팀';
+  const GB_EMAIL = 'tooltest-guidebook@example.invalid';
+  let sql: ReturnType<typeof postgres>;
+  let db: ReturnType<typeof drizzle<typeof schema>>;
+  let docId: string;
+
+  async function cleanup() {
+    const ts = await db.select({ id: teams.id }).from(teams).where(eq(teams.name, GB_TEAM));
+    if (ts.length) await db.delete(teams).where(inArray(teams.id, ts.map((t) => t.id)));
+    await db.delete(documents).where(eq(documents.title, 'TOOLTEST 가이드북 문서'));
+    await db.delete(users).where(eq(users.email, GB_EMAIL));
+  }
+
+  beforeAll(async () => {
+    sql = postgres(TEST_DATABASE_URL, { prepare: false, max: 1 });
+    db = drizzle(sql, { schema, casing: 'snake_case' });
+    await cleanup();
+    const [t] = await db.insert(teams).values({ name: GB_TEAM, kind: 'activity' }).returning();
+    const [u] = await db.insert(users).values({ email: GB_EMAIL, name: 'TOOLTEST 팀장' }).returning();
+    const [d] = await db
+      .insert(documents)
+      .values({ title: 'TOOLTEST 가이드북 문서', contentMd: '회장단만 볼 내용', visibility: 'board', ownerType: 'team', ownerId: t!.id, kind: 'guidebook', updatedBy: u!.id })
+      .returning();
+    docId = d!.id;
+    await db.insert(teamGuidebooks).values({ teamId: t!.id, documentId: docId, storagePath: `${t!.id}/x.pdf`, fileName: 'x.pdf', fileBytes: 1, status: 'ready', uploadedBy: u!.id });
+  });
+
+  afterAll(async () => {
+    await cleanup();
+    await sql.end({ timeout: 5 });
+  });
+
+  const actor = (role: Actor['role']): Actor => ({ userId: '00000000-0000-0000-0000-000000000000', role, membershipActive: true, teams: [] });
+
+  it('부원·운영진에게는 회장단 등급으로 바뀐 가이드북 본문이 나가지 않는다', async () => {
+    for (const role of ['member', 'staff'] as const) {
+      const out = await getTeamGuidebook(db, actor(role), GB_TEAM);
+      expect(out.found, role).toBe(false);
+      expect(out.content).toBeNull();
+    }
+  });
+
+  it('회장단은 그대로 읽는다', async () => {
+    const out = await getTeamGuidebook(db, actor('board'), GB_TEAM);
+    expect(out.found).toBe(true);
+    expect(out.content).toBe('회장단만 볼 내용');
   });
 });

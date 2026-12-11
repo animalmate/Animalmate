@@ -53,6 +53,7 @@ try {
 const sql = postgres(TEST_DATABASE_URL, {
   max: 1,
   prepare: false, // 풀러 트랜잭션 모드 호환(reset-test-db.mjs 와 같은 이유)
+  ssl: 'require',
   connect_timeout: 20, // 정지된 프로젝트는 빠르게 거절하지만, 깨어나는 중이면 느리다
   idle_timeout: 5,
   onnotice: () => {},

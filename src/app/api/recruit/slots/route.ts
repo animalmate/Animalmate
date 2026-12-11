@@ -7,7 +7,7 @@ import { getSlotsInterviewersMap } from '@/recruit/slot-interviewers';
 import { normalizeInterviewLink } from '@/recruit/interview-link';
 import { recordAudit, buildAuditEntry } from '@/auth/audit';
 import { internalError } from '@/http/errors';
-import { parseDate } from '@/http/input';
+import { LIMITS, parseDate } from '@/http/input';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,6 +39,13 @@ export async function POST(req: Request): Promise<Response> {
   try {
     const body = await req.json();
     const { cohortId, panel, startsAt, until, durationMin, link, venue, isRemote } = body;
+    // 조 이름·장소는 시간표·대기실 화면과 표 복사에 그대로 나간다 — 길이를 묶는다.
+    if ((panel != null && String(panel).length > LIMITS.name) || (venue != null && String(venue).length > LIMITS.place)) {
+      return NextResponse.json(
+        { error: 'too_long', message: `조 이름은 ${LIMITS.name}자, 장소는 ${LIMITS.place}자까지 쓸 수 있습니다.` },
+        { status: 400 }
+      );
+    }
     if (!cohortId || !startsAt) {
       return NextResponse.json({ error: 'missing_fields' }, { status: 400 });
     }

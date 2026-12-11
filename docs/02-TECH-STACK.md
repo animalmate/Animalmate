@@ -77,6 +77,9 @@ Supabase pg_cron (분 단위) ──pg_net HTTP──▶ /api/cron/* (CRON_SECRE
   에이전트가 실수로 클라이언트 쿼리를 짜도 데이터가 새지 않는다.
 - 인증: **학기별 가입코드**(카페 공지로 배포, 회장단 재발급)로 부원 가입 + 로그인은 이메일
   매직링크. 세션 만료 기본값 유지. 회장단·시스템관리자 계정과 인프라 대시보드(GitHub/Supabase/Vercel)는 2FA.
+- **DB 연결은 TLS 필수**(`sslmode=require`). 연결 문자열이 아니라 코드(`src/db/tls.ts`)가 강제한다 — 주소는
+  Vercel·Actions·Dependabot 시크릿·`.env` 등 여러 곳에 따로 있어 한 곳만 빠져도 평문이 되기 때문이다.
+  서버 쪽에서 평문을 거절하는 것은 Supabase 의 SSL 강제 설정이 맡는다(테스트·운영 모두 켜 둠).
 - 크론 엔드포인트: Authorization 헤더의 CRON_SECRET 검증 없이는 무조건 401.
 - 챗봇: **로그인 사용자 전용**. 남용 방지 = 사용자별 일일 질문 쿼터 **+ 전역 일일 상한**(DB 카운터,
   chat_logs 기준)으로 LLM 비용 폭주 차단 + 시스템 프롬프트 인젝션 방어 + 개인정보 질의 거절.

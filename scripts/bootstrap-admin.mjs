@@ -33,7 +33,7 @@ async function run() {
     process.exit(0);
   }
 
-  const sql = postgres(dbUrl, { prepare: false, max: 1 });
+  const sql = postgres(dbUrl, { prepare: false, max: 1, ssl: 'require' });
   try {
     if (code) {
       if (!semester) { console.error('❌ --code 에는 --semester 도 필요'); process.exit(1); }

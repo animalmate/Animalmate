@@ -56,7 +56,7 @@
       DoD: 유효한 학기 가입코드 없이는 가입 불가 ✓
       → 2026-07-23 구현: 마이그레이션 0003(join_codes 활성 1개+email_codes OTP, 둘 다 RLS). 서비스
       `src/auth/{join-codes,otp,session,auth-service,mailer,current-user}.ts` + API `src/app/api/auth/*`,
-      `/api/admin/join-codes`. 커스텀 HS256 JWT 쿠키 세션. 6자리 OTP(HMAC·만료10분·시도5회). 계정 열거 방지.
+      `/api/admin/join-codes`. 커스텀 HS256 JWT 쿠키 세션. 이메일 OTP(현재 8자리, HMAC·만료10분·시도5회). 계정 열거 방지.
       단위(세션/OTP 8) + 통합(가입코드·OTP·가입·로그인 8) + next build 통과.
       **남음: 실메일 발송 테스트(SMTP 신호 후) — 코드는 SMTP_* 없으면 dry 메일러로 동작.**
 - [x] 권한 미들웨어: role + membership active + 소유권 검사 공통화 + audit 기록
@@ -543,6 +543,14 @@
 - [ ] **Dependabot 경고 4건(개발 도구)** — `drizzle-kit` 이 물고 있는 `@esbuild-kit/*`·`esbuild`. drizzle-kit 정식 1.0 이 나오면 올린다
       (지금 "수정"으로 뜨는 것은 0.18 로의 다운그레이드라 따르면 안 된다).
 - [ ] 네이버 refresh token 수명은 공식 문서로 확인하지 못했다. 매일 사전 점검이 돌므로 죽으면 그날 회장단 메일이 간다.
+- [x] **Supabase 저장소 버킷 파일 형식 제한** — 2026-12-11 완료: `team-guidebooks` 를 `application/pdf`·52428800 바이트로 묶었다(PDF 가 아니면 415 로 거절되는 것까지 확인).
+      `recruit-notice` 는 이미 이미지 3종·5MB 였다.
+- [x] **Supabase SSL 강제 켜기** — 2026-12-11 완료(테스트 → 운영 순). 두 프로젝트 모두 평문 연결을 `SSL connection is required` 로 거절한다.
+      켠 뒤 확인: 통합 테스트 290 통과, 운영 `/api/health`, 발행·결과 메일 크론 200, 운영 RLS 증명 104 통과.
+- [x] **보안 패치 자동 병합의 리포 설정**(07-DECISIONS 190) — 2026-12-11 완료: Dependabot security updates 켬, Dependabot 시크릿
+      `TEST_DATABASE_URL`·`GEMINI_API_KEY` 등록(값은 Actions 와 같다 — 바꿀 때 두 곳 다). 같은 날 시크릿 스캐닝·푸시 보호도 켰다.
+- [ ] **자동 병합 첫 실행 확인** — 운영 의존성 보안 패치가 처음 나왔을 때(2026-12-15 Next.js 보안 릴리스가 유력) 그 PR 에서:
+      `test` 잡이 시크릿을 받았는가(테스트 개수), 병합됐는가 또는 거부 사유 코멘트가 달렸는가, 병합 커밋이 Vercel 에 배포됐는가.
 
 ## v2 백로그 (착수 금지, 아이디어만 축적)
 - 출석 체크 및 봉사시간 집계 / 후기 수집→카페 자동 게시 / 회계·정산(사람 승인 전제)

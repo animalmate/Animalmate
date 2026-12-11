@@ -133,9 +133,23 @@ export async function getRecentGaps(db: Db, now: Date = new Date(), days = REPOR
   return getGapReport(db, new Date(now.getTime() - days * 86_400_000));
 }
 
+/** 메일 한 줄에 싣는 질문 길이. 원문 전체는 콘솔(챗봇 화면)에서 본다. */
+export const GAP_MAIL_QUESTION_MAX = 200;
+
+/**
+ * 메일에 실을 질문 — 한 줄로 줄이고, 길면 자르고, **주소를 링크가 되지 않게 바꾼다**(`https://a.com` → `hxxps://a[.]com`).
+ * 질문은 부원 아무나 쓴 글인데, 이 메일은 동아리 공용 계정에서 회장단 전원에게 작성자 없이 나간다. 메일 프로그램이 주소를
+ * 자동으로 링크로 만들면 공식 메일 속 피싱 링크가 된다.
+ */
+export function questionForMail(question: string): string {
+  const one = question.replace(/\s+/g, ' ').trim();
+  const cut = one.length > GAP_MAIL_QUESTION_MAX ? `${one.slice(0, GAP_MAIL_QUESTION_MAX)}…` : one;
+  return cut.replace(/\bh(t)(t)(ps?):\/\//gi, 'hxx$3://').replace(/(?<=[a-z0-9-])\.(?=[a-z]{2,})/gi, '[.]');
+}
+
 export function buildGapMail(report: GapReport): { subject: string; text: string } {
   const lines = report.items.map(
-    (it, i) => `${i + 1}. ${it.question}${it.count > 1 ? ` (${it.count}번 질문됨)` : ''} — 마지막 ${it.lastAskedAt}`
+    (it, i) => `${i + 1}. ${questionForMail(it.question)}${it.count > 1 ? ` (${it.count}번 질문됨)` : ''} — 마지막 ${it.lastAskedAt}`
   );
   return {
     subject: `[애니멀메이트] 챗봇이 답하지 못한 질문 ${report.items.length}건`,

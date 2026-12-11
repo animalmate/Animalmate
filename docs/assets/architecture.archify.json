@@ -1,0 +1,360 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "애니멀메이트 서비스 구성",
+    "locale": "ko",
+    "output": ".archify/architecture-animalmate-20261212-124711/animalmate.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/animalmate/Animalmate.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "edf7088287c01dd29c0d192feed59a64f9856a87"
+    }
+  },
+  "components": [
+    {
+      "id": "browser",
+      "type": "external",
+      "label": "브라우저",
+      "sublabel": "부원 · 운영진 · 지원자",
+      "icon": "person",
+      "pos": [
+        40,
+        170
+      ],
+      "size": [
+        170,
+        64
+      ]
+    },
+    {
+      "id": "app",
+      "type": "frontend",
+      "label": "Next.js 앱",
+      "sublabel": "화면 · API · 권한 검증",
+      "sources": [
+        {
+          "path": "src/app/api/chatbot/ask/route.ts",
+          "line": 27,
+          "end_line": 71,
+          "label": "챗봇 질문 API"
+        },
+        {
+          "path": "src/rag/chatbot.ts",
+          "line": 217,
+          "end_line": 223,
+          "label": "검색 후 Gemini 생성"
+        }
+      ],
+      "pos": [
+        330,
+        170
+      ],
+      "size": [
+        200,
+        64
+      ],
+      "tag": "Vercel"
+    },
+    {
+      "id": "cron",
+      "type": "backend",
+      "label": "/api/cron/*",
+      "sublabel": "발행 · 결과 메일 · 일일 점검",
+      "tag": "Vercel",
+      "sources": [
+        {
+          "path": "src/app/api/cron/publish/route.ts",
+          "line": 24,
+          "end_line": 31,
+          "label": "발행 워커"
+        },
+        {
+          "path": "src/app/api/cron/result-mails/route.ts",
+          "line": 1,
+          "end_line": 18,
+          "label": "결과 메일 워커"
+        },
+        {
+          "path": "src/app/api/cron/draft-generate/route.ts",
+          "line": 1,
+          "end_line": 32,
+          "label": "일일 유지보수"
+        }
+      ],
+      "pos": [
+        330,
+        430
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "Postgres + pgvector",
+      "sublabel": "RLS 기본 거부 · 서버만 접근",
+      "sources": [
+        {
+          "path": "src/db/client.ts",
+          "line": 1,
+          "end_line": 42,
+          "label": "서버 전용 연결"
+        },
+        {
+          "path": "src/rag/search.ts",
+          "line": 1,
+          "end_line": 13,
+          "label": "visibility 필터 검색"
+        },
+        {
+          "path": "src/rag/search.ts",
+          "line": 62,
+          "end_line": 63,
+          "label": "코사인 거리"
+        }
+      ],
+      "pos": [
+        330,
+        300
+      ],
+      "size": [
+        200,
+        64
+      ],
+      "tag": "Supabase"
+    },
+    {
+      "id": "pgcron",
+      "type": "cloud",
+      "label": "pg_cron + pg_net",
+      "sublabel": "매분 · 5분 · 매일",
+      "sources": [
+        {
+          "path": "docs/12-OPERATIONS.md",
+          "line": 215,
+          "end_line": 252,
+          "label": "잡 등록 SQL"
+        }
+      ],
+      "pos": [
+        40,
+        430
+      ],
+      "size": [
+        170,
+        64
+      ],
+      "tag": "Supabase"
+    },
+    {
+      "id": "cafe",
+      "type": "external",
+      "label": "네이버 카페",
+      "sublabel": "글쓰기 API(POST)만",
+      "sources": [
+        {
+          "path": "src/naver/cafe-write.ts",
+          "line": 64,
+          "end_line": 69,
+          "label": "postArticle"
+        },
+        {
+          "path": "src/publishing/publish-worker.ts",
+          "line": 89,
+          "end_line": 89,
+          "label": "예약 글 점유"
+        },
+        {
+          "path": "src/publishing/publish-worker.ts",
+          "line": 137,
+          "end_line": 139,
+          "label": "카페 글쓰기 호출"
+        }
+      ],
+      "pos": [
+        650,
+        430
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "gemini",
+      "type": "external",
+      "label": "Gemini API",
+      "sublabel": "임베딩 · 답변 생성",
+      "sources": [
+        {
+          "path": "src/rag/gemini.ts",
+          "line": 11,
+          "end_line": 44,
+          "label": "모델은 환경변수"
+        },
+        {
+          "path": "src/rag/gemini.ts",
+          "line": 152,
+          "end_line": 152,
+          "label": "generateContent"
+        }
+      ],
+      "pos": [
+        650,
+        170
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "gmail",
+      "type": "external",
+      "label": "Gmail SMTP",
+      "sublabel": "인증 코드 · 알림 · 결과",
+      "sources": [
+        {
+          "path": "src/auth/mailer.ts",
+          "line": 85,
+          "end_line": 119,
+          "label": "nodemailer 발송"
+        }
+      ],
+      "pos": [
+        650,
+        300
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "uptime",
+      "type": "external",
+      "label": "UptimeRobot",
+      "sublabel": "일시정지 방지 감시",
+      "sources": [
+        {
+          "path": "docs/12-OPERATIONS.md",
+          "line": 33,
+          "end_line": 33
+        },
+        {
+          "path": "src/app/api/health/route.ts",
+          "line": 1,
+          "end_line": 26,
+          "label": "/api/health → select 1"
+        }
+      ],
+      "pos": [
+        330,
+        40
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "backup",
+      "type": "cloud",
+      "label": "GitHub Actions",
+      "sublabel": "주 1회 암호화 백업",
+      "sources": [
+        {
+          "path": ".github/workflows/backup.yml",
+          "line": 1,
+          "end_line": 10,
+          "label": "비공개 리포에 보관"
+        },
+        {
+          "path": ".github/workflows/backup.yml",
+          "line": 184,
+          "end_line": 220,
+          "label": "덤프 → gzip → gpg"
+        }
+      ],
+      "pos": [
+        40,
+        300
+      ],
+      "size": [
+        170,
+        64
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "user-https",
+      "from": "browser",
+      "to": "app",
+      "label": "HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ping",
+      "from": "uptime",
+      "to": "app",
+      "label": "/api/health · 5분"
+    },
+    {
+      "id": "app-sql",
+      "from": "app",
+      "to": "db",
+      "label": "SQL",
+      "variant": "emphasis"
+    },
+    {
+      "id": "app-gemini",
+      "from": "app",
+      "to": "gemini",
+      "label": "챗봇 질문"
+    },
+    {
+      "id": "app-mail",
+      "from": "app",
+      "to": "gmail",
+      "label": "인증 코드"
+    },
+    {
+      "id": "dump",
+      "from": "backup",
+      "to": "db",
+      "label": "pg_dump",
+      "variant": "dashed"
+    },
+    {
+      "id": "schedule",
+      "from": "pgcron",
+      "to": "cron",
+      "label": "HTTP 호출",
+      "variant": "security"
+    },
+    {
+      "id": "cron-sql",
+      "from": "cron",
+      "to": "db",
+      "label": "예약·상태"
+    },
+    {
+      "id": "cron-cafe",
+      "from": "cron",
+      "to": "cafe",
+      "label": "예약 공지 게시"
+    },
+    {
+      "id": "cron-mail",
+      "from": "cron",
+      "to": "gmail",
+      "label": "결과·알림"
+    }
+  ]
+}

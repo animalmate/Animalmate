@@ -10,7 +10,7 @@ import { LIMITS, checkLength } from '@/http/input';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-// 가입 1단계: 이메일 + 학기 가입코드 → 유효하면 6자리 OTP 발송.
+// 가입 1단계: 이메일 + 학기 가입코드 → 유효하면 이메일 OTP 발송.
 export async function POST(req: Request): Promise<Response> {
   const ip = clientIp(req.headers);
   try {

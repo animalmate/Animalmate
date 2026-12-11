@@ -748,12 +748,29 @@ export async function searchCoHostCandidates(db: Db, actor: Actor, q: string): P
   return rows;
 }
 
+/**
+ * 한 회원이 동시에 걸어 둘 수 있는 **승인 대기** 번개 수. 승인 전 글도 공동 개최자로 지정된 사람들의 목록에 뜨고,
+ * 공동 개최자 상한(10명)은 번개 하나 단위라 대기 글을 여러 개 만들면 그 상한이 무의미해진다.
+ */
+export const MAX_PENDING_FLASH_PER_MEMBER = 3;
+
 export async function createFlashMeetup(db: Db, actor: Actor, input: FlashInput): Promise<FlashMeetup> {
   requireAuthorized(actor, { kind: 'flash.create' });
   const v = normalizeFlashInput(input);
   const status = initialFlashStatus(actor.role);
 
   const row = await db.transaction(async (tx) => {
+    if (status === 'pending') {
+      // 같은 회원의 동시 신청이 서로를 못 보고 상한을 넘지 않게 회원 단위로 줄을 세운다.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`flash_pending:${actor.userId}`}))`);
+      const [{ n }] = (await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(flashMeetups)
+        .where(and(eq(flashMeetups.createdBy, actor.userId), eq(flashMeetups.status, 'pending')))) as [{ n: number }];
+      if (n >= MAX_PENDING_FLASH_PER_MEMBER) {
+        throw new FlashInputError(`승인을 기다리는 개최 신청이 이미 ${MAX_PENDING_FLASH_PER_MEMBER}개 있어요. 처리된 뒤에 다시 신청해 주세요.`);
+      }
+    }
     const [created] = await tx
       .insert(flashMeetups)
       .values({
@@ -811,7 +828,9 @@ export async function updateFlashMeetup(db: Db, actor: Actor, id: string, input:
       .where(eq(flashMeetups.id, id))
       .returning();
     // 공동 개최자 diff 갱신(개최 신청자 본인은 항상 남고, 유지되는 공동 개최자의 readAt 은 건드리지 않는다).
-    if (input.coHostIds) {
+    // 개최자가 아닌 회장단(소유권 우회)은 글을 고칠 수 있어도 개최자 명단은 바꾸지 않는다 — 자기를 넣으면 1:1 쪽지가 열린다.
+    let hostChange: { added: string[]; removed: string[] } | null = null;
+    if (input.coHostIds && !decision.override) {
       const keep = await validCoHosts(tx, input.coHostIds, before.createdBy);
       if (keep.length > 0) {
         const conflictingSignups = await tx
@@ -836,6 +855,7 @@ export async function updateFlashMeetup(db: Db, actor: Actor, id: string, input:
       if (toAdd.length > 0) {
         await tx.insert(flashHosts).values(toAdd.map((userId) => ({ flashId: id, userId }))).onConflictDoNothing();
       }
+      if (toAdd.length > 0 || toDelete.length > 0) hostChange = { added: toAdd, removed: toDelete };
     }
     // 정원이 줄면 뒷사람이 대기로 내려가고, 늘면 대기자가 올라온다. 계산은 한 곳에서만 한다.
     await resyncSeats(tx, id);
@@ -847,7 +867,7 @@ export async function updateFlashMeetup(db: Db, actor: Actor, id: string, input:
         targetTable: 'flash_meetups',
         targetId: id,
         before: { title: before.title, meetDate: before.meetDate, capacity: before.capacity },
-        after: { title: v.title, meetDate: v.meetDate, capacity: v.capacity },
+        after: { title: v.title, meetDate: v.meetDate, capacity: v.capacity, ...(hostChange ? { coHosts: hostChange } : {}) },
         override: decision.override,
       })
     );

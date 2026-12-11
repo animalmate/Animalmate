@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildNoteKey, cohortNoteKeyPrefix, ALL_TEAMS, isValidNoteKey, MAX_NOTE_KEY_LENGTH } from './note-keys';
+import { buildNoteKey, cohortNoteKeyPrefix, ALL_TEAMS, isValidNoteKey, MAX_NOTE_KEY_LENGTH, noteKeyCohortId } from './note-keys';
 
 const COHORT = '11111111-2222-3333-4444-555555555555';
 
@@ -47,5 +47,21 @@ describe('isValidNoteKey — 폐기 접두사 밖의 메모를 막는다', () =>
 
   it('지나치게 긴 키는 거부한다', () => {
     expect(isValidNoteKey(buildNoteKey(COHORT, 'doc', 'x'.repeat(MAX_NOTE_KEY_LENGTH)))).toBe(false);
+  });
+});
+
+// 폐기는 대소문자를 가리는 LIKE 로 지운다. 대문자 키를 받거나 대문자 id 로 접두사를 만들면 메모지가 폐기를 빠져나간다.
+describe('메모지 키 — 대소문자', () => {
+  const C = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  it('대문자로 쓴 키는 받지 않는다', () => {
+    expect(isValidNoteKey(`RECRUIT:${C}:doc:ALL`)).toBe(false);
+    expect(isValidNoteKey(`recruit:${C.toUpperCase()}:doc:ALL`)).toBe(false);
+  });
+  it('폐기 접두사는 대문자 id 로 불러도 소문자다', () => {
+    expect(cohortNoteKeyPrefix(C.toUpperCase())).toBe(`recruit:${C}:%`);
+  });
+  it('키에서 기수 id 를 꺼낸다', () => {
+    expect(noteKeyCohortId(buildNoteKey(C, 'doc', '1팀'))).toBe(C);
+    expect(noteKeyCohortId('아무거나')).toBeNull();
   });
 });

@@ -4,25 +4,19 @@ import { visibleLookupResult } from './lookup-visibility';
 // 이 규칙이 무너지면 지원자가 발표 전에 당락을 먼저 알게 된다(09-RECRUIT-DESIGN §6.7).
 describe('비로그인 조회 공개 범위', () => {
   describe('공개 스위치가 모두 꺼져 있으면 결과를 흘리지 않는다', () => {
-    it('최종 합격/불합격을 심사 중으로 감춘다', () => {
-      for (const s of ['final_pass', 'final_fail'] as const) {
-        const v = visibleLookupResult(s, false, false);
-        expect(v.stage).toBe('under_review');
-        expect(v.showPassContent).toBe(false);
-        expect(v.showInterview).toBe(false);
-      }
+    // 감출 때 상태별로 다른 단계를 보이면, 그 차이가 곧 당락이다 — 합격만 먼저 확정하는 순서가 흔하다.
+    it('어떤 상태든 똑같이 "접수 완료"로 보인다 — 상태 차이로 당락을 읽을 수 없다', () => {
+      const all = ['received', 'doc_pass', 'doc_fail', 'interview_done', 'interview_noshow', 'final_pass', 'final_fail'] as const;
+      const seen = new Set(all.map((s) => JSON.stringify(visibleLookupResult(s, false, false))));
+      expect(seen.size).toBe(1);
+      const v = visibleLookupResult('doc_pass', false, false);
+      expect(v).toEqual({ stage: 'received', showInterview: false, showPassContent: false });
     });
 
-    it('서류 합격/불합격도 감춘다', () => {
-      for (const s of ['doc_pass', 'doc_fail', 'interview_done', 'interview_noshow'] as const) {
-        expect(visibleLookupResult(s, false, false).stage).toBe('under_review');
+    it('최종 결과 공개만 켜고 면접 공개를 끈 상태에서도, 최종이 아닌 사람은 똑같이 감춘다', () => {
+      for (const s of ['received', 'doc_pass', 'doc_fail', 'interview_done', 'interview_noshow'] as const) {
+        expect(visibleLookupResult(s, false, true).stage).toBe('received');
       }
-    });
-
-    it('접수 상태는 접수됐다는 사실만 보여준다', () => {
-      const v = visibleLookupResult('received', false, false);
-      expect(v.stage).toBe('received');
-      expect(v.showInterview).toBe(false);
     });
   });
 

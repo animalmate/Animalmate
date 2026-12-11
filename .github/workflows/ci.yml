@@ -18,7 +18,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # 설치 스크립트를 돌리지 않는다(.npmrc 와 같은 설정을 여기에도 적는다 — 그 파일이 지워져도 이 잡은 안전하다).
+      - run: npm ci --ignore-scripts
       - name: 타입체크
         run: npm run typecheck
       # 훅 규칙(무한 렌더 루프)과 Next 필수 룰. 타입체커가 못 보는 자리라 별도 단계로 둔다.
@@ -93,7 +94,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # 운영 DIRECT_URL 을 받는 잡이다. 설치 스크립트가 돌면 그 패키지가 이 값을 읽을 수 있다.
+      - run: npm ci --ignore-scripts
       - name: RLS 기본 거부 증명(운영)
         run: npm run test:rls:prod
         env:
@@ -101,3 +103,95 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           # public 스키마 테이블 목록을 런타임에 수집해 새 테이블 누락도 자동 감지한다.
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
+
+  # ── ③ 보안 패치 자동 병합 (대상: **Dependabot 이 연 PR**) ────────────────────
+  # 이 서비스는 관리자 없이 오래 돌아야 하는데, 프레임워크 보안 패치는 거의 매달 나온다. 아무도 올리지
+  # 않으면 공개된 취약점을 단 채로 운영하게 되므로, Dependabot 보안 업데이트 PR 은 위 test 잡이 통과하면
+  # 사람 없이 병합한다(07-DECISIONS 190). main 에 들어가면 Vercel 이 바로 배포한다.
+  #
+  # 무엇을 병합하는가는 `src/ops/dependabot-gate.ts`(순수·단위 테스트)가 정한다. 요약하면
+  # **운영에 실리는 의존성의, 호환 범위 안의 올림**만이다. 메이저 올림·개발 도구만 바뀐 PR·설치 스크립트가
+  # 새로 생기는 PR 은 병합하지 않고 PR 에 사유를 남긴다 — 그런 PR 은 사람이나 에이전트가 보고 처리한다.
+  #
+  # ── 이 잡이 돌려면(리포 설정, 사람이 1회) ──────────────────────────────────
+  #  1. Settings > Advanced Security > **Dependabot security updates** 켜기. 꺼져 있으면 PR 이 생기지 않는다.
+  #  2. Settings > Secrets and variables > **Dependabot** 에 `TEST_DATABASE_URL`·`GEMINI_API_KEY` 등록.
+  #     Dependabot 이 띄운 워크플로는 Actions 시크릿을 받지 못하고 **Dependabot 시크릿만** 받는다(GitHub 사양).
+  #     없으면 위 test 잡이 하드 실패해서(조용한 skip 금지) 이 잡까지 오지 못한다 — PR 이 빨간 채로 쌓인다.
+  #
+  # ⚠ **Dependabot version updates 를 켜지 말 것**(`.github/dependabot.yml` 에 npm 항목을 만들지 말 것).
+  #    이 잡은 "Dependabot 이 연 PR = 보안 업데이트"라고 전제한다. 버전 업데이트까지 켜면 보안과 무관한
+  #    올림도 같은 문으로 운영에 나간다.
+  #
+  # ⚠ **여기서 `npm ci` 를 하지 않는다.** 쓰기 권한을 가진 잡에서 판정 대상 패키지의 설치 스크립트가
+  #    돌면 안 된다. 그래서 판정 스크립트는 의존성 없이 Node 만으로 돈다.
+  #
+  # 알아둘 것:
+  #  - `GITHUB_TOKEN` 으로 한 병합은 다른 워크플로를 띄우지 않는다(GitHub 사양). 그래서 자동 병합된 커밋에는
+  #    push CI·rls-prod 가 돌지 않는다 — 검증은 PR 에서 이미 병합 결과(merge 커밋)를 대상으로 끝났다.
+  #  - 조건은 `github.actor` 가 아니라 **PR 작성자**로 본다. actor 는 그 실행을 일으킨 사람이라
+  #    다시 실행 버튼을 누른 사람으로 바뀐다. 포크 PR 은 작성자가 Dependabot 일 수 없다.
+  automerge:
+    needs: test
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # PR 병합
+      pull-requests: write # 병합하지 않은 사유 코멘트
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      # pull_request 이벤트의 체크아웃 대상은 "main 에 병합한 결과" 커밋이다. 부모까지 받아
+      # HEAD^1(지금 main) 과 HEAD(병합 결과)를 비교한다 — 그것이 병합이 main 에 실제로 일으킬 변화다.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: 병합해도 되는지 판정
+        id: gate
+        run: |
+          set -euo pipefail
+          IN="$RUNNER_TEMP/gate"
+          mkdir -p "$IN/base" "$IN/head"
+          for f in package.json package-lock.json; do
+            git show "HEAD^1:$f" > "$IN/base/$f"
+            git show "HEAD:$f" > "$IN/head/$f"
+          done
+          git diff --name-only HEAD^1 HEAD > "$IN/files.txt"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/commits" --paginate \
+            --jq '.[] | [(.author.login // ""), (.commit.verification.verified | tostring)] | @tsv' > "$IN/commits.tsv"
+          node src/ops/dependabot-gate.ts "$IN" | tee -a "$GITHUB_OUTPUT"
+
+      # --match-head-commit: 판정한 바로 그 커밋일 때만 병합한다. 판정과 병합 사이에 브랜치에 커밋이
+      # 더해졌다면 그 커밋은 테스트도 판정도 거치지 않았다.
+      - name: 병합
+        if: steps.gate.outputs.merge == 'true'
+        env:
+          SUBJECT: ${{ steps.gate.outputs.subject }}
+        run: |
+          gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$HEAD_SHA" \
+            --subject "$SUBJECT" --body "Dependabot 보안 업데이트 자동 병합 (#$PR)"
+
+      # 병합하지 않은 PR 은 열린 채로 남는다. 왜 남았는지 PR 에서 바로 보이게 한 번만 적는다.
+      - name: 병합하지 않은 사유 남기기
+        if: steps.gate.outputs.merge != 'true'
+        env:
+          REASON: ${{ steps.gate.outputs.reason }}
+        run: |
+          MARK='<!-- dependabot-gate -->'
+          if gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json comments --jq '.comments[].body' | grep -qF -- "$MARK"; then
+            echo "사유를 이미 남겼다 — 다시 적지 않는다."
+            exit 0
+          fi
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$MARK
+          자동 병합하지 않았습니다. 사람이나 에이전트가 확인한 뒤 병합하거나 닫아 주세요.
+
+          사유: ${REASON}
+
+          판정 기준은 \`src/ops/dependabot-gate.ts\` 에 있습니다."

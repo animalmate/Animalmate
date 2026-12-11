@@ -10,8 +10,7 @@ import type { RecruitStatus } from './status';
 
 /** 지원자에게 노출하는 단계. 내부 status 를 그대로 주지 않는다. */
 export type PublicStage =
-  | 'received' // 접수 완료(심사 전)
-  | 'under_review' // 심사 중 — 결과가 아직 공개되지 않음
+  | 'received' // 접수 완료 — 심사 전이거나, 결과가 아직 공개되지 않음(감출 때는 모두 이 단계로 보인다)
   | 'doc_pass' // 서류 합격(면접 안내와 함께 공개)
   | 'doc_fail' // 서류 불합격
   | 'interview_done' // 면접 완료, 최종 결과 대기
@@ -54,8 +53,10 @@ export function visibleLookupResult(
   schedulePublic: boolean,
   resultPublic: boolean
 ): VisibleResult {
+  // 감출 때는 **상태와 무관하게** 같은 단계를 보여 준다. 미결정만 "접수 완료", 결정된 사람은 "심사 중"으로 나누면
+  // 서류 합격만 먼저 확정한 순간(흔한 순서다) "심사 중" = 합격이 되어 발표 전에 당락이 읽힌다.
   const hidden: VisibleResult = {
-    stage: status === 'received' ? 'received' : 'under_review',
+    stage: 'received',
     showInterview: false,
     showPassContent: false,
   };
