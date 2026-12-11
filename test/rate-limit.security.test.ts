@@ -5,10 +5,11 @@ import 'dotenv/config';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq, like, sql as dsql } from 'drizzle-orm';
 import * as schema from '@/db/schema';
-import { rateLimits } from '@/db/schema';
+import { auditLogs, rateLimits } from '@/db/schema';
 import { consumeRateLimit, resetRateLimit, pruneRateLimits, RateLimitError, RULES, type LimitRule } from '@/http/rate-limit';
+import { consumeOtpVerifyBudget, resetOtpVerifyBudget, otpAddressTag } from '@/auth/otp-attempts';
 import { TEST_DATABASE_URL } from './db-url';
 
 const suite = describe;
@@ -142,6 +143,46 @@ suite('레이트 리밋 — 고정 윈도 카운터', () => {
           .delete(rateLimits)
           .where(and(eq(rateLimits.bucket, r.bucket), like(rateLimits.identifier, 'ratelimit-test-%')));
       }
+    });
+  });
+
+  // 시간 통만 있으면 한 시간마다 다시 열려 하루 480회까지 이어 갈 수 있었다. 하루 통이 그것을 30회로 묶고,
+  // 처음 넘친 순간에만 감사 로그를 남긴다(같은 날 계속 두드려도 기록이 쌓이지 않는다).
+  describe('OTP 검증 — 주소 단위 하루 상한', () => {
+    const address = 'ratelimit-test-daily@example.invalid';
+    const SECRET = 'ratelimit-test-secret';
+    const tag = otpAddressTag(address, SECRET);
+    const capLogs = () =>
+      db
+        .select({ id: auditLogs.id })
+        .from(auditLogs)
+        .where(and(like(auditLogs.action, 'session.otp_daily_cap%'), dsql`${auditLogs.afterJson}->>'address' = ${tag}`));
+    const clear = async () => {
+      await db.delete(auditLogs).where(and(like(auditLogs.action, 'session.otp_daily_cap%'), dsql`${auditLogs.afterJson}->>'address' = ${tag}`));
+      for (const r of [RULES.otpVerifyEmail, RULES.otpVerifyEmailDay]) {
+        await db.delete(rateLimits).where(and(eq(rateLimits.bucket, r.bucket), eq(rateLimits.identifier, address)));
+      }
+    };
+    beforeAll(clear);
+    afterAll(clear);
+
+    // 같은 UTC 날짜 안의 서로 다른 시간대 — 시간 통은 열리고 하루 통은 이어진다.
+    const hour = (h: number) => new Date(`2030-01-01T${String(h).padStart(2, '0')}:10:00Z`);
+
+    it('시간 통이 다시 열려도 하루 30회를 넘으면 막고, 감사 로그는 처음 넘칠 때 한 번만 남긴다', async () => {
+      const day = RULES.otpVerifyEmailDay.max;
+      // 하루 통을 상한 직전까지 채운 상태에서 시작한다(30번을 실제로 부르면 해외 CI 러너에서 서울 DB 까지 왕복이 길다).
+      // 시간 통은 비어 있다 — "시간 통은 열려 있는데 하루 통이 막는다"가 이 테스트가 보려는 것이다.
+      await db.insert(rateLimits).values({ bucket: RULES.otpVerifyEmailDay.bucket, identifier: address, windowStart: new Date('2030-01-01T00:00:00Z'), count: day - 1 });
+      await expect(consumeOtpVerifyBudget(db, address, SECRET, hour(1))).resolves.toBeUndefined(); // 30번째
+      await expect(consumeOtpVerifyBudget(db, address, SECRET, hour(2))).rejects.toBeInstanceOf(RateLimitError); // 31번째 — 처음 넘침
+      await expect(consumeOtpVerifyBudget(db, address, SECRET, hour(3))).rejects.toBeInstanceOf(RateLimitError);
+      expect(await capLogs()).toHaveLength(1);
+    });
+
+    it('코드를 맞히면 두 통이 모두 비어 다시 시도할 수 있다', async () => {
+      await resetOtpVerifyBudget(db, address);
+      await expect(consumeOtpVerifyBudget(db, address, SECRET, hour(20))).resolves.toBeUndefined();
     });
   });
 

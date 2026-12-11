@@ -162,6 +162,20 @@ suite('봉사(팀) 예약 생성 권한 — 팀장은 자기 팀만, 회장단�
     expect(row!.place).toBe('서대문 내품애센터');
   });
 
+  // 만들 때 굳히면 그 뒤 비활성화·탈퇴한 팀장의 이름·전화가 남은 예약으로 계속 카페에 나간다.
+  it('{{팀장단}} 은 만들 때 채우지 않고 본문에 남긴다 — 발행 직전에 그때의 팀장단으로 채운다', async () => {
+    const { ids } = await createReservationsMulti(
+      db,
+      leaderOfA(),
+      { kind: 'volunteer', teamId: teamAId, boardMenuid: MENUID, title: '{{간결_날짜}} 봉사', contentMd: '문의: {{팀장단}}' },
+      [{ publishAt: new Date('2027-05-03T11:00:00Z'), eventDate: '2027-05-10', meetTime: '10:00', capacity: 10, place: '테스트 쉼터' }]
+    );
+    createdPosts.push(...ids);
+    const [row] = await db.select({ title: scheduledPosts.title, contentMd: scheduledPosts.contentMd }).from(scheduledPosts).where(eq(scheduledPosts.id, ids[0]!));
+    expect(row!.contentMd).toBe('문의: {{팀장단}}');
+    expect(row!.title).not.toContain('{{간결_날짜}}'); // 날짜는 그대로 만들 때 채운다
+  });
+
   it('소속 팀 없는 운영진: 봉사 예약 생성 거부', async () => {
     const staffNoTeam: Actor = { userId, role: 'staff', membershipActive: true, teams: [] };
     await expect(createReservation(db, staffNoTeam, vol(teamAId))).rejects.toBeInstanceOf(PermissionError);
@@ -252,6 +266,25 @@ suite('봉사(팀) 예약 생성 권한 — 팀장은 자기 팀만, 회장단�
       expect(res.ids).toHaveLength(1);
       expect(res.skipped).toHaveLength(1);
       expect(res.skipped[0]!.conflictTitle).toBeTruthy();
+    });
+
+    // 겹친 회차는 createReservation 까지 가지 않고 제목만 돌려준다 — 그 앞에서 권한을 봐야 한다.
+    it('권한이 없으면 이미 찬 시각으로 요청해도 제목을 돌려주지 않고 거부한다', async () => {
+      const member: Actor = { userId, role: 'member', membershipActive: true, teams: [] };
+      const inactiveStaff: Actor = { ...leaderOfA(), membershipActive: false };
+      const taken = [{ publishAt: new Date('2027-03-01T05:00:00Z'), eventDate: '2027-03-08' }];
+      for (const actor of [member, inactiveStaff]) {
+        await expect(
+          createReservationsMulti(db, actor, { kind: 'general', boardMenuid: MENUID, title: 'x', contentMd: 'x' }, taken)
+        ).rejects.toBeInstanceOf(PermissionError);
+        await expect(
+          createReservationsMulti(db, actor, { kind: 'volunteer', teamId: teamAId, boardMenuid: MENUID, title: 'x', contentMd: 'x' }, taken)
+        ).rejects.toBeInstanceOf(PermissionError);
+      }
+      // 남의 팀 봉사 공지도 같은 자리에서 막힌다.
+      await expect(
+        createReservationsMulti(db, leaderOfA(), { kind: 'volunteer', teamId: teamBId, boardMenuid: MENUID, title: 'x', contentMd: 'x' }, taken)
+      ).rejects.toBeInstanceOf(PermissionError);
     });
 
     it('한 요청 안에서 같은 시각이 두 번 나와도 하나만 만든다', async () => {

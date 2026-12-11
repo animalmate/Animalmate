@@ -164,7 +164,15 @@ export async function PUT(req: Request): Promise<Response> {
         action: 'recruit.slot.interviewer.fill',
         targetTable: 'recruit_slot_interviewers',
         targetId: String(cohortId),
-        after: { slotIds, people: refs, ...result, keptAsName },
+        // 계정 없는 면접관의 **이름은 싣지 않는다** — 기수 폐기가 슬롯과 함께 그 이름을 지우는데, 감사 기록은 폐기 범위 밖이다.
+        // 계정 있는 사람은 userId 로, 이름만 있는 사람은 인원수로 남긴다.
+        after: {
+          slotIds,
+          userIds: refs.flatMap((r) => ('userId' in r && r.userId ? [r.userId] : [])),
+          namedOnly: refs.filter((r) => !('userId' in r && r.userId)).length,
+          ...result,
+          keptAsNameCount: keptAsName.length,
+        },
       })
     );
     // 이름으로 바꿔 남긴 사람을 화면에 알린다 — 조용히 바꾸면 '왜 이 사람은 채점이 안 되지'를 당일에 발견한다.

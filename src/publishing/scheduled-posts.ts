@@ -76,7 +76,7 @@ export class NotReadyError extends Error {
 export async function markReady(db: DB, actor: Actor, id: string): Promise<ScheduledPost> {
   const post = await getPost(db, id);
   if (!post) throw new Error(`scheduled_post not found: ${id}`);
-  requireAuthorized(actor, { kind: 'post.modify', owner: ownershipOf(post) });
+  const { override } = requireAuthorized(actor, { kind: 'post.modify', owner: ownershipOf(post) });
 
   const missing: string[] = [];
   if (!post.title?.trim()) missing.push('title');
@@ -88,9 +88,10 @@ export async function markReady(db: DB, actor: Actor, id: string): Promise<Sched
     const [ev] = await db.select().from(events).where(eq(events.id, post.eventId)).limit(1);
     if (!ev) missing.push('event');
     else {
+      if (ev.status === 'canceled') missing.push('event_canceled');
       if (ev.eventDate == null) missing.push('event_date');
       if (!ev.place?.trim()) missing.push('place');
-      if (ev.capacity == null) missing.push('capacity');
+      if (ev.capacity == null || ev.capacity <= 0) missing.push('capacity');
     }
   }
   // 발행 직전 치환으로도 채워지지 않는 플레이스홀더가 남으면 완성으로 볼 수 없다
@@ -101,7 +102,7 @@ export async function markReady(db: DB, actor: Actor, id: string): Promise<Sched
   if (missing.length) throw new NotReadyError(missing); // 빈 공지 발행 방지(안전장치)
 
   assertTransition(post.status, 'ready');
-  return updateStatus(db, id, { status: 'ready' }, actor, 'post.ready', post);
+  return updateStatus(db, id, { status: 'ready' }, actor, 'post.ready', post, override);
 }
 
 /** 지금은 취소할 수 없는 예약(이미 발행됐거나 워커가 카페에 쓰는 중). 라우트에서 409 로 매핑. */
@@ -126,7 +127,7 @@ export class PostNotCancelableError extends Error {
 export async function cancelPost(db: DB, actor: Actor, id: string): Promise<void> {
   const post = await getPost(db, id);
   if (!post) throw new Error(`scheduled_post not found: ${id}`);
-  requireAuthorized(actor, { kind: 'post.modify', owner: ownershipOf(post) });
+  const { override } = requireAuthorized(actor, { kind: 'post.modify', owner: ownershipOf(post) });
   if (post.status === 'published' || post.status === 'publishing') throw new PostNotCancelableError(post.status);
 
   await db.transaction(async (tx) => {
@@ -163,9 +164,23 @@ export async function cancelPost(db: DB, actor: Actor, id: string): Promise<void
         targetId: id,
         before: { status: post.status, title: post.title },
         after: eventCanceled ? { eventCanceled: true, eventId: post.eventId } : undefined,
+        override,
       })
     );
   });
+}
+
+/**
+ * 워커가 카페에 쓰는 중(`publishing`)이거나 이미 발행된 예약, 또는 읽은 뒤 그 사이에 상태가 바뀐 예약. 라우트에서 409.
+ * 쓰는 중인 예약을 사람이 `scheduled` 로 되돌리면 워커의 결과 반영이 건너뛰어지고 다음 분에 **한 번 더** 올라간다 —
+ * 카페에는 삭제 API 가 없어 되돌릴 수 없다.
+ */
+export class PostBusyError extends Error {
+  readonly status = 409;
+  constructor() {
+    super('발행 중이거나 이미 발행된 예약, 또는 방금 다른 곳에서 바뀐 예약입니다. 목록을 새로고침해 주세요.');
+    this.name = 'PostBusyError';
+  }
 }
 
 export class NoEventError extends Error {
@@ -191,7 +206,7 @@ export class NoEventError extends Error {
 export async function cancelEvent(db: DB, actor: Actor, id: string): Promise<void> {
   const post = await getPost(db, id);
   if (!post) throw new Error(`scheduled_post not found: ${id}`);
-  requireAuthorized(actor, { kind: 'post.modify', owner: ownershipOf(post) });
+  const { override } = requireAuthorized(actor, { kind: 'post.modify', owner: ownershipOf(post) });
   const eventId = post.eventId;
   if (!eventId) throw new NoEventError();
 
@@ -211,6 +226,7 @@ export async function cancelEvent(db: DB, actor: Actor, id: string): Promise<voi
         // 이미 카페에 나간 공지의 회차를 취소한 것인지 남긴다 — 사후에 "왜 안내가 달랐나"를 되짚는 근거.
         after: { status: 'canceled', postId: id, postStatus: post.status },
         severity: 'high',
+        override,
       })
     );
   });
@@ -228,7 +244,9 @@ export async function cancelEvent(db: DB, actor: Actor, id: string): Promise<voi
 export async function schedulePost(db: DB, actor: Actor, id: string): Promise<ScheduledPost> {
   const post = await getPost(db, id);
   if (!post) throw new Error(`scheduled_post not found: ${id}`);
-  requireAuthorized(actor, { kind: 'post.modify', owner: ownershipOf(post) });
+  const { override } = requireAuthorized(actor, { kind: 'post.modify', owner: ownershipOf(post) });
+  // 상태표의 `publishing → scheduled` 는 워커가 결과를 반영할 때 쓰는 전이다 — 사람의 "재시도"는 여기서 막는다.
+  if (post.status === 'publishing' || post.status === 'published') throw new PostBusyError();
   assertTransition(post.status, 'scheduled');
 
   const [ev] = post.eventId ? await db.select().from(events).where(eq(events.id, post.eventId)).limit(1) : [];
@@ -240,7 +258,7 @@ export async function schedulePost(db: DB, actor: Actor, id: string): Promise<Sc
   if (missing.length) throw new NotReadyError(missing);
 
   // 실패(failed) 건 재시도 시 누적 실패 횟수·사유를 초기화해야 다음 1회 오류로 즉시 다시 failed 되지 않는다.
-  return updateStatus(db, id, { status: 'scheduled', retryCount: 0, failReason: null }, actor, 'post.schedule', post);
+  return updateStatus(db, id, { status: 'scheduled', retryCount: 0, failReason: null }, actor, 'post.schedule', post, override);
 }
 
 /** 발행 대상(due) 조회: scheduled + publish_at <= now + 15초(시계 오차·크론 경계 보정), 소량(≤limit). 발행 워커용. */
@@ -389,7 +407,9 @@ async function updateStatus(
   set: { status: ScheduledPost['status']; retryCount?: number; failReason?: string | null },
   actor: Actor,
   action: string,
-  before: ScheduledPost
+  before: ScheduledPost,
+  /** 회장단이 남의 예약을 바꿨는가(소유권 우회) — 감사에 [override] 로 남는다. */
+  override = false
 ): Promise<ScheduledPost> {
   const [row] = await db
     .update(scheduledPosts)
@@ -399,8 +419,10 @@ async function updateStatus(
       ...(set.failReason !== undefined ? { failReason: set.failReason } : {}),
       updatedAt: new Date(),
     })
-    .where(eq(scheduledPosts.id, id))
+    // 읽었던 상태 그대로일 때만 쓴다. 그 사이 워커가 점유했거나 다른 사람이 바꿨으면 덮어쓰지 않는다.
+    .where(and(eq(scheduledPosts.id, id), eq(scheduledPosts.status, before.status)))
     .returning();
+  if (!row) throw new PostBusyError();
   await recordAudit(
     db,
     buildAuditEntry({
@@ -410,6 +432,7 @@ async function updateStatus(
       targetId: id,
       before: { status: before.status },
       after: { status: set.status },
+      override,
     })
   );
   return row!;

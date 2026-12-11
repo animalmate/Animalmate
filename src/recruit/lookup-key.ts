@@ -42,3 +42,16 @@ export function lookupFailIpKey(name: string, ip: string, secret: string): strin
   if (!secret) throw new Error('SESSION_SECRET 가 필요합니다(조회 실패 카운터 해시).');
   return createHmac('sha256', secret).update(`${IP_DOMAIN}${ip}\n${name.trim()}`).digest('base64url').slice(0, 32);
 }
+
+/** 지원자 단위 알림 카운터의 도메인 구분자. */
+const APPLICANT_DOMAIN = 'recruit-applicant:v1:';
+
+/**
+ * (기수, 이름, 전화) → 지원자 한 명을 가리키는 카운터 식별자. 재제출 알림 상한(`RULES.applicantEmailNotice`)에 쓴다.
+ * 정규화는 지원서 매칭(`submitApplicant` — 이름 trim, 전화 숫자만)과 같게 맞춘다. 원문은 남지 않는다.
+ */
+export function applicantKey(cohortId: string, name: string, phone: string, secret: string): string {
+  if (!secret) throw new Error('SESSION_SECRET 가 필요합니다(지원자 카운터 해시).');
+  const digits = phone.replace(/[^0-9]/g, '');
+  return createHmac('sha256', secret).update(`${APPLICANT_DOMAIN}${cohortId}\n${name.trim()}\n${digits}`).digest('base64url').slice(0, 32);
+}

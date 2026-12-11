@@ -6,9 +6,9 @@
 //  - 중복 방지: notice_check_log(post_id + 알림일 유니크).
 //  - 발행 시각 도달 시 미완성이면 애초에 status='scheduled' 가 아니므로 발행 큐에 없어 자동 보류됨.
 
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, exists, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '@/db/types';
-import { scheduledPosts, teamMembers, users, noticeCheckLog } from '@/db/schema';
+import { scheduledPosts, teamMembers, users, noticeCheckLog, memberships } from '@/db/schema';
 import { buildAuditEntry, recordAudit } from '@/auth/audit';
 import type { Mailer } from '@/auth/mailer';
 import { dryMailer } from '@/auth/mailer';
@@ -52,7 +52,15 @@ async function recipientsFor(db: Db, post: typeof scheduledPosts.$inferSelect): 
       .select({ email: users.email })
       .from(teamMembers)
       .innerJoin(users, eq(users.id, teamMembers.userId))
-      .where(and(eq(teamMembers.teamId, post.ownerId), eq(teamMembers.position, 'leader'), isNull(users.withdrawnAt)));
+      .where(
+        and(
+          eq(teamMembers.teamId, post.ownerId),
+          eq(teamMembers.position, 'leader'),
+          isNull(users.withdrawnAt),
+          // 멤버십이 살아 있는 팀장단만 — 비활성화된 전직 팀장에게 미발행 공지 제목이 가지 않게(composeTeamLeaders 와 같은 조건).
+          exists(db.select({ one: memberships.id }).from(memberships).where(and(eq(memberships.userId, users.id), eq(memberships.status, 'active'))))
+        )
+      );
     if (rows.length > 0) return rows.map((r) => r.email);
     return boardEmails(db); // 팀장단 미배정 폴백
   }

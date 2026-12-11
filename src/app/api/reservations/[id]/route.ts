@@ -46,7 +46,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       eventDate: b.eventDate === '' ? null : b.eventDate,
       meetTime: b.meetTime === '' ? null : b.meetTime,
       place,
-      capacity: b.capacity !== undefined && b.capacity !== '' ? Number(b.capacity) : b.capacity === '' ? null : undefined,
+      // 비움(null·공백)은 null 로 저장한다. Number(null) 은 0 이라 그대로 두면 "정원 0명"이 채워진 값으로 통과한다.
+      capacity: b.capacity === undefined ? undefined : b.capacity === null || String(b.capacity).trim() === '' ? null : Number(b.capacity),
     });
     return NextResponse.json({ ok: true });
   } catch (e) {

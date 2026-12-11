@@ -150,7 +150,18 @@ export async function setUserTeams(db: Db, actor: Actor, userId: string, assignm
     // 삭제 후 남은 소속이 없으면 강등.
     await demoteIfOrphan(tx, userId, actor.userId);
 
-    await recordAudit(tx, buildAuditEntry({ actorUserId: actor.userId, action: 'team.set_user_teams', targetTable: 'team_members', targetId: userId, after: { teams: [...desired.keys()], count: desired.size } }));
+    // 직위까지 전후로 남긴다 — 팀장단 지정은 가이드북 관리·최종 검토 표시 권한을 주는 일이라 되짚을 수 있어야 한다.
+    await recordAudit(
+      tx,
+      buildAuditEntry({
+        actorUserId: actor.userId,
+        action: 'team.set_user_teams',
+        targetTable: 'team_members',
+        targetId: userId,
+        before: { teams: current.map((t) => ({ teamId: t.teamId, position: t.position })) },
+        after: { teams: [...desired].map(([teamId, d]) => ({ teamId, position: d.position })), count: desired.size },
+      })
+    );
   });
 }
 

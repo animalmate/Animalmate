@@ -12,6 +12,15 @@
 - 회원용: https://animalmate.vercel.app
 - 모집 공고: https://animalmate.vercel.app/recruit/notice
 
+## 구성
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+  <img src="docs/assets/architecture-light.svg" alt="애니멀메이트 서비스 구성도. 브라우저는 Vercel 의 Next.js 앱에 접속하고, 앱은 Supabase Postgres·Gemini·Gmail 을 쓴다. Supabase pg_cron 이 /api/cron/* 을 불러 네이버 카페에 예약 공지를 올린다." width="880">
+</picture>
+
+부원의 요청은 Next.js 앱이 처리하고, 예약 발행·결과 메일·일일 점검은 Supabase pg_cron 이 부르는 `/api/cron/*` 이 처리합니다.
+
 ## 관리자 방명록
 
 | # | 이름 | GitHub |

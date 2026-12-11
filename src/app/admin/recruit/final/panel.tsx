@@ -704,8 +704,8 @@ export function RecruitFinalPanel({ role }: { role: Role }) {
               </span>
             </h2>
             <p className="mt-1 text-xs text-ink-500">
-              확정이 끝난 합격자입니다. <strong>영문 이름</strong>은 외부 단체(로타랙트) 가입 안내에 쓰는
-              값으로, 합격자에게만 사용합니다.
+              확정이 끝난 합격자입니다. <strong>영문 이름</strong>은 외부 단체 가입 안내에 쓰는 값으로(연계 단체는 기수마다
+              다를 수 있습니다), 합격자에게만 사용합니다.
             </p>
           </div>
 

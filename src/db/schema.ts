@@ -375,7 +375,7 @@ export const chatLogs = pgTable('chat_logs', {
 }).enableRLS();
 
 // ── 인증(가입코드 + 이메일 OTP) ───────────────────────────────────────
-// 부원 가입 = 학기별 가입코드(활성 코드 항상 1개) + 이메일 6자리 OTP. 로그인 = 이메일 OTP.
+// 부원 가입 = 학기별 가입코드(활성 코드 항상 1개) + 이메일 OTP(자릿수는 src/auth/otp-format.ts). 로그인 = 이메일 OTP.
 export const emailCodePurposeEnum = pgEnum('email_code_purpose', ['signup', 'login']);
 
 export const joinCodes = pgTable(
@@ -614,7 +614,7 @@ export const recruitApplicants = pgTable(
     essayIntro: text('essay_intro'), // 자기소개
     essayValues: text('essay_values'), // 가치관 확인(답변 본문)
     essayValuesTopic: text('essay_values_topic'), // 가치관 문항에서 고른 주제
-    // 합격 시 외부 단체(로타랙트) 가입용. 불합격 시 폐기 — PII 이므로 다른 지원자 정보와 함께 폐기된다.
+    // 합격 시 외부 단체 가입용(연계 단체는 기수마다 정한다 — 33기는 로타랙트). 불합격 시 폐기 — PII 이므로 다른 지원자 정보와 함께 폐기된다.
     englishName: text('english_name'),
     status: recruitStatusEnum('status').notNull().default('received'),
     // 최종 검토(5번)에서 팀장단이 붙인 의견 표시. null = 아직 아무 표시도 안 함.

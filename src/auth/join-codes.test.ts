@@ -5,6 +5,7 @@ import {
   isDuplicateCodeError,
   InvalidJoinCodeError,
   MIN_JOIN_CODE_LENGTH,
+  maskJoinCode,
 } from './join-codes';
 
 describe('generateJoinCode', () => {
@@ -81,5 +82,12 @@ describe('isDuplicateCodeError', () => {
       expect(isDuplicateCodeError(wrap(new Error('connection reset')))).toBe(false);
       expect(isDuplicateCodeError(wrap(undefined))).toBe(false);
     });
+  });
+});
+
+describe('maskJoinCode — 감사 기록의 가입코드', () => {
+  it('앞 2자만 남기고 가린다', () => {
+    expect(maskJoinCode('ABCD1234')).toBe('AB******');
+    expect(maskJoinCode('AB')).toBe('**');
   });
 });

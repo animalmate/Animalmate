@@ -10,7 +10,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq, inArray, count } from 'drizzle-orm';
 import * as schema from '@/db/schema';
 import { users, chatLogs } from '@/db/schema';
-import { listChatHistory, clearChatHistory } from '@/rag/history';
+import { listChatHistory, clearChatHistory, recentTurns } from '@/rag/history';
 import type { Actor } from '@/auth/permissions';
 import { TEST_DATABASE_URL } from './db-url';
 
@@ -86,5 +86,16 @@ describe('챗봇 대화 기록 — 본인 것만, 초기화는 경계 시각만'
   it('남의 기록은 내 초기화에 영향받지 않는다', async () => {
     const other: Actor = { userId: otherId, role: 'member', membershipActive: true, teams: [] };
     expect((await listChatHistory(db, other)).map((r) => r.question)).toEqual(['남의 질문']);
+  });
+
+  // 회장단 때 회장단 문서로 만든 답이, 내려간 뒤에도 기록 화면과 [앞선 대화]로 다시 나오면 안 된다.
+  it('역할이 내려가면 그 위 역할일 때의 대화는 기록·앞선 대화에서 빠진다', async () => {
+    await db.insert(chatLogs).values({ userId: otherId, roleAtTime: 'board', question: '회장단 때 질문', answer: '회장단 문서로 만든 답', sources: ['회장단 문서'] });
+    const asBoard: Actor = { userId: otherId, role: 'board', membershipActive: true, teams: [] };
+    const asMember: Actor = { ...asBoard, role: 'member' };
+    expect((await listChatHistory(db, asBoard)).map((r) => r.question)).toContain('회장단 때 질문');
+    expect((await listChatHistory(db, asMember)).map((r) => r.question)).not.toContain('회장단 때 질문');
+    expect((await recentTurns(db, asMember)).map((t) => t.question)).not.toContain('회장단 때 질문');
+    expect((await recentTurns(db, asBoard)).map((t) => t.question)).toContain('회장단 때 질문');
   });
 });

@@ -71,7 +71,7 @@
     가입 시 유효 가입코드 대조 + 이메일 OTP. 운영진/회장단 임명은 회장단이 직접(memberships).
   - 기존 `invites`(per-email 토큰)는 이 모델로 대체됨 → **삭제됨(마이그레이션 0020, 2026-07-28)**. 0행 확인 후 DROP.
 - `email_codes` (id, email, code_hash, purpose[signup|login], expires_at, consumed_at, attempts, created_at)   ← 이메일 OTP(구현됨, 0003)
-  - 6자리 OTP. **평문 미저장(HMAC 해시만)**, 만료 10분, 시도 5회 제한, 성공 시 소비. 가입/로그인 공용.
+  - 8자리 OTP(`src/auth/otp-format.ts`). **평문 미저장(HMAC 해시만)**, 만료 10분, 코드당 시도 5회, 주소당 시간 20회·하루 30회, 성공 시 소비. 가입/로그인 공용.
   - 세션은 커스텀 HS256 JWT(httpOnly 쿠키, SESSION_SECRET) — DB 세션 테이블 없음.
 
 ### 카페 연동
@@ -97,9 +97,9 @@
     예약을 만들 때 각 일정 행에 **미리 채워지고**(회차별로 고칠 수 있음), 그래서 실제로 고르는 값은
     **봉사 일자와 업로드 날짜 둘뿐**이다. place/capacity 는 `events` 의 초기값이 된다.
     우선순위: 회차별 입력 > 양식 기본값 > 빈 값.
-  - **치환 2단계(결정 2026-07-24)**: ① 생성 시 = 회차가 정해지는 값(날짜/집합시간/팀장단)을 본문에 굳힘
-    (`reservations.ts`). ② 발행 직전 = `{{장소}}{{정원}}` 등 남은 키를 **events 값으로**
-    치환(`final-render.ts`). events 가 장소·정원의 유일한 저장소이므로 회차별 수정이 본문과 어긋날 수 없다.
+  - **치환 2단계(결정 2026-07-24, 팀장단은 결정 196)**: ① 생성 시 = 회차가 정해지는 값(날짜/집합시간)을 본문에 굳힘
+    (`reservations.ts`). ② 발행 직전 = `{{장소}}{{정원}}{{팀장단}}` 등 남은 키를 **events 값과 그때의 팀장단 명단으로**
+    치환(`final-render.ts`). 팀장단을 생성 시에 굳히지 않는 이유: 비활성화·탈퇴한 팀장의 이름·전화가 남은 예약으로 계속 나간다. events 가 장소·정원의 유일한 저장소이므로 회차별 수정이 본문과 어긋날 수 없다.
     치환 후에도 남은 키가 있으면 **게시하지 않는다**(markReady 차단 + 워커가 failed 확정, audit `post.blocked`).
     발행 성공 시 치환된 최종 제목·본문을 `scheduled_posts` 에 저장한다(발행된 글은 수정 불가 = 이 기록이 원본).
 - **`recurring_rules` 테이블은 삭제됐다**(마이그레이션 0020, 2026-07-28). 일괄 생성 도우미를 없앤
@@ -337,7 +337,7 @@
   - `recruit_applicants` (id, cohort_id, name, gender?, birth_date?(text), phone, school?, department?, email?,
     apply_route?, other_activities?, expected_frequency?, wish_team1?, wish_team2?, assigned_team?,
     **near_station?**(주소 대신 역명), ot_attend?(text), remote_interview_wish?(text), essay_intro?, essay_values?,
-    **essay_values_topic?**(가치관 문항에서 고른 주제), **english_name?**(최종 합격자 로타랙트 가입 안내용),
+    **essay_values_topic?**(가치관 문항에서 고른 주제), **english_name?**(최종 합격자 외부 단체 가입 안내용 — 연계 단체는 기수마다 다르다, 33기는 로타랙트),
     status, **review_mark?**(drop|move), **review_move_team?**, slot_id?, interview_link?,
     uploaded_by?(set null), created_at) — **사이트 지원 폼 접수**.
     `uploaded_by` 는 33기까지 쓰던 CSV 업로드가 남긴 칸이다(화면은 2026-08-21 폐기, 결정 123).

@@ -124,7 +124,7 @@ export async function PATCH(req: Request): Promise<Response> {
           after: {
             status,
             cohortId,
-            applicantIds: eligible,
+            applicantIds: updated.map((u) => u.id),
             count: updated.length,
             skipped: skippedCount,
             outOfScope: outOfScopeCount,
@@ -398,6 +398,13 @@ export async function PATCH(req: Request): Promise<Response> {
         );
       }
       const updated = await updateApplicantStatus(id, status);
+      if (!updated) {
+        // 판정 뒤 쓰기 전에 다른 사람이 상태를 바꿨다 — 덮어쓰지 않았다.
+        return NextResponse.json(
+          { error: 'invalid_transition', message: '방금 다른 곳에서 상태가 바뀌었습니다. 새로고침한 뒤 다시 확인해 주세요.' },
+          { status: 409 }
+        );
+      }
       await recordAudit(
         db,
         buildAuditEntry({

@@ -38,12 +38,6 @@ const STAGE_META: Record<
     tone: 'neutral',
     detail: '지원서가 정상적으로 접수되었습니다. 심사 결과는 준비되는 대로 이 화면에 표시됩니다.',
   },
-  under_review: {
-    step: 1,
-    label: '심사 중',
-    tone: 'progress',
-    detail: '현재 심사가 진행 중입니다. 결과가 공개되면 이 화면에서 확인하실 수 있습니다.',
-  },
   doc_pass: {
     step: 2,
     label: '서류 합격',

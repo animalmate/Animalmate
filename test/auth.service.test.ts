@@ -136,11 +136,11 @@ suite('인증 — 가입코드 + 이메일 OTP', () => {
     await requestSignup(db, { email: NEW_EMAIL, joinCode: 'SECONDBB' }, { secret: SECRET, mailer });
     expect(sent).toHaveLength(1);
     const otp = sent[0]!.code;
-    expect(otp).toMatch(/^\d{6}$/);
+    expect(otp).toMatch(/^\d{8}$/);
 
     // 틀린 코드 → otp_invalid
     await expect(
-      verifySignup(db, { email: NEW_EMAIL, code: '000000', name: '신입' }, { secret: SECRET, mailer })
+      verifySignup(db, { email: NEW_EMAIL, code: '00000000', name: '신입' }, { secret: SECRET, mailer })
     ).rejects.toMatchObject({ code: 'otp_invalid' });
 
     // 올바른 코드 → 가입 완료

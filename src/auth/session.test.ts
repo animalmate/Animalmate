@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { signSession, verifySession } from './session';
 import { generateOtp, hashOtp } from './otp';
+import { OTP_DIGITS } from './otp-format';
 
 const SECRET = 'test-session-secret';
 
@@ -59,8 +60,9 @@ describe('세션 JWT (HS256)', () => {
 });
 
 describe('OTP 순수 부분', () => {
-  it('generateOtp 는 6자리 숫자', () => {
-    for (let i = 0; i < 50; i++) expect(generateOtp()).toMatch(/^\d{6}$/);
+  it('generateOtp 는 OTP_DIGITS 자리 숫자이고 앞자리 0 도 살린다', () => {
+    const re = new RegExp(`^\\d{${OTP_DIGITS}}$`);
+    for (let i = 0; i < 200; i++) expect(generateOtp()).toMatch(re);
   });
 
   it('hashOtp 는 결정적이고 코드가 다르면 달라진다(평문 미포함)', () => {

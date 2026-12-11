@@ -3,7 +3,8 @@ import { db } from '@/db/client';
 import { AuthError, verifySignup } from '@/auth/auth-service';
 import { defaultMailer } from '@/auth/mailer';
 import { authErrorResponse, jsonWithSession, requireSecret } from '@/auth/route-helpers';
-import { consumeRateLimit, refundRateLimit, resetRateLimit, clientIp, RULES } from '@/http/rate-limit';
+import { consumeRateLimit, refundRateLimit, clientIp, RULES } from '@/http/rate-limit';
+import { consumeOtpVerifyBudget, resetOtpVerifyBudget } from '@/auth/otp-attempts';
 import { LIMITS, checkLength } from '@/http/input';
 import { isValidPhone, formatPhone } from '@/lib/phone';
 import { isValidEmail, normalizeEmail } from '@/lib/email';
@@ -24,7 +25,7 @@ export async function POST(req: Request): Promise<Response> {
     if (!isValidEmail(addr)) throw new AuthError('otp_invalid');
     // 무차별 대입이 노리는 것은 IP 가 아니라 **그 주소의 코드**다. 주소로도 묶어야 IP 를 바꿔
     // 가며 시도하는 경로가 막히고, 공유 IP 뒤 여러 명이 서로의 예산을 깎지 않는다.
-    await consumeRateLimit(db, RULES.otpVerifyEmail, addr);
+    await consumeOtpVerifyBudget(db, addr, requireSecret()); // 주소 단위 시간·하루 상한
     checkLength('이름', name == null ? null : String(name), LIMITS.name);
     // 개인정보 수집·이용 동의는 계정을 만드는 조건이다. 화면에서 체크박스를 비활성화하는 것은
     // 검증이 아니므로(규칙 #6) 여기서도 막는다 — 동의 없이는 계정이 만들어지지 않는다.
@@ -38,7 +39,7 @@ export async function POST(req: Request): Promise<Response> {
     );
     // IP 통은 자기 몫만 되돌리고, 주소 통은 지운다(로그인 검증 주석 참고 — 결정 169).
     await refundRateLimit(db, RULES.otpVerify, ip);
-    await resetRateLimit(db, RULES.otpVerifyEmail, addr);
+    await resetOtpVerifyBudget(db, addr);
     return jsonWithSession({ ok: true, userId }, token);
   } catch (e) {
     return authErrorResponse(e);

@@ -2,6 +2,7 @@ import 'server-only'; // 이 모듈이 클라이언트 번들에 들어가면 �
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema';
+import { PG_SSL } from './tls';
 
 // 데이터 접근은 전부 서버(service role) 경유(규칙 #8, 02-TECH-STACK §4).
 // DATABASE_URL = Supabase Postgres 연결 문자열. 브라우저에 절대 노출하지 않는다.
@@ -30,9 +31,13 @@ function createDb() {
   // max_pipeline 은 런타임이 읽는 옵션인데 이 라이브러리의 타입 선언에는 빠져 있다. 객체 리터럴을 곧바로
   // 넘기면 초과 속성 검사에 걸리므로 변수로 만들어 넘긴다.
   // 서버리스(Vercel)에서 커넥션 폭주를 막기 위해 두 묶음 모두 크기를 제한한다.
-  const queryOptions = { prepare: false, max: POOL_MAX, max_pipeline: 0 };
+  // TLS 는 주소가 아니라 여기서 강제한다(이유는 ./tls.ts).
+  const queryOptions = { prepare: false, max: POOL_MAX, max_pipeline: 0, ssl: PG_SSL };
   const queries = drizzle(postgres(connectionString, queryOptions), { schema, casing: 'snake_case' });
-  const tx = drizzle(postgres(connectionString, { prepare: false, max: TX_POOL_MAX }), { schema, casing: 'snake_case' });
+  const tx = drizzle(postgres(connectionString, { prepare: false, max: TX_POOL_MAX, ssl: PG_SSL }), {
+    schema,
+    casing: 'snake_case',
+  });
   return { queries, tx };
 }
 

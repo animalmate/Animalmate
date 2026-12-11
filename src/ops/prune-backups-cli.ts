@@ -1,12 +1,13 @@
 // 백업 보존 정책 적용 CLI — GitHub Actions 백업 잡이 호출한다.
-//   npx tsx src/ops/prune-backups-cli.ts <백업디렉터리> [--today YYYY-MM-DD] [--dry-run]
+//   node src/ops/prune-backups-cli.ts <백업디렉터리> [--today YYYY-MM-DD] [--dry-run]
 //
 // 판단은 backup-retention.ts(순수·단위 테스트)가 하고 여기서는 파일만 지운다.
 // 되돌릴 수 없는 삭제라 지운 목록을 반드시 출력한다(Actions 로그가 곧 감사 기록).
 
 import { readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { planRetention } from './backup-retention';
+// 확장자까지 적는다 — 백업 잡은 의존성을 설치하지 않고 Node 로 이 파일을 바로 돌린다(.github/workflows/backup.yml).
+import { planRetention } from './backup-retention.ts';
 
 function parseArgs(argv: string[]): { dir: string; today: Date; dryRun: boolean } {
   const rest = argv.slice(2);

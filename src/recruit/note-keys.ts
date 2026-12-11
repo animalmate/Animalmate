@@ -15,15 +15,25 @@ export function buildNoteKey(cohortId: string, screen: string, team: string = AL
   return `recruit:${cohortId}:${screen}:${team || ALL_TEAMS}`;
 }
 
-/** 해당 기수의 모든 메모지를 고르는 LIKE 패턴(폐기용). */
+/**
+ * 해당 기수의 모든 메모지를 고르는 LIKE 패턴(폐기용). LIKE 는 대소문자를 가리므로 기수 id 를 소문자로 맞춘다 —
+ * 요청으로 받은 id 가 대문자여도 Postgres 는 같은 기수로 읽어 지원자는 지우는데, 메모지는 빗나가면 안 된다.
+ */
 export function cohortNoteKeyPrefix(cohortId: string): string {
-  return `recruit:${cohortId}:%`;
+  return `recruit:${cohortId.toLowerCase()}:%`;
 }
 
 /** 메모지 키 길이 상한. 팀 이름(LIMITS.name 100) + 기수 id + 화면 이름이 넉넉히 들어간다. */
 export const MAX_NOTE_KEY_LENGTH = 300;
 
-const NOTE_KEY_RE = /^recruit:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[a-z0-9-]+:.+$/i;
+// 대소문자를 가린다 — 폐기 패턴(cohortNoteKeyPrefix)이 소문자이고 LIKE 가 대소문자를 가리므로, 대문자 키는 폐기를 빠져나간다.
+const NOTE_KEY_RE = /^recruit:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):[a-z0-9-]+:.+$/;
+
+/** 메모지 키에서 기수 id 를 꺼낸다(모양이 아니면 null). */
+export function noteKeyCohortId(key: string): string | null {
+  const m = NOTE_KEY_RE.exec(key);
+  return m ? m[1]! : null;
+}
 
 /**
  * buildNoteKey 가 만든 모양인가(서버가 받는 키 검사).

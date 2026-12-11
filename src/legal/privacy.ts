@@ -10,7 +10,7 @@
 import { CONTACT_CHANNELS, SNS_HANDLE } from '@/org/channels';
 
 /** 방침 버전. 내용을 고치면 날짜를 올린다(동의 시점 구분용). */
-export const PRIVACY_VERSION = '2026-12-07';
+export const PRIVACY_VERSION = '2026-12-11';
 
 export interface PrivacySection {
   heading: string;
@@ -56,7 +56,7 @@ export function privacySections(): PrivacySection[] {
               '비대면 면접 희망 여부, 자기소개, 가치관 문항 답변',
             '지원서를 제출할 때 본인이 입력',
           ],
-          ['지원자', '영문 이름', '외부 단체(로타랙트) 가입 안내용 — 최종 합격자에게만 사용'],
+          ['지원자', '영문 이름(그 기수가 외부 단체와 연계해 지원서에 이 문항을 넣었을 때만)', '외부 단체 가입 안내용 — 최종 합격자에게만 사용'],
           [
             '지원자',
             '서류·면접 점수, 심사 코멘트·검토 표시, 배정 팀·면접 일정, 결과 안내 메일 발송 기록, 운영진 메모',

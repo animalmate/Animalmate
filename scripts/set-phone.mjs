@@ -33,7 +33,7 @@ async function run() {
   }
   const phone = formatPhone(phoneRaw);
 
-  const sql = postgres(dbUrl, { prepare: false, max: 1 });
+  const sql = postgres(dbUrl, { prepare: false, max: 1, ssl: 'require' });
   try {
     const rows = await sql`update users set phone = ${phone} where email = ${email} returning id`;
     if (rows.length === 0) { console.error(`❌ 사용자 없음: ${email} — 먼저 가입해야 합니다.`); process.exit(1); }

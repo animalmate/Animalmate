@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { defineConfig } from 'drizzle-kit';
+import { withTls } from './src/db/tls'; // TLS 강제(이유는 그 파일)
 
 // **테스트 DB 전용** 마이그레이션 설정(`npm run db:migrate:test`).
 // drizzle.config.ts 와 out/schema 는 같고 접속 대상만 TEST_DATABASE_URL 이다 — 운영과 테스트가
@@ -12,7 +13,7 @@ export default defineConfig({
   schema: './src/db/schema.ts',
   out: './drizzle',
   dialect: 'postgresql',
-  dbCredentials: { url: process.env.TEST_DATABASE_URL ?? '' },
+  dbCredentials: { url: withTls(process.env.TEST_DATABASE_URL ?? '') },
   casing: 'snake_case',
   verbose: true,
   strict: true,

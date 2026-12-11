@@ -20,7 +20,11 @@ import { loggableError } from './error-text';
 
 export class RateLimitError extends Error {
   readonly status = 429;
-  constructor(readonly retryAfter: number) {
+  /** @param count 이번 요청까지 센 횟수. `max + 1` 이면 이번이 처음 넘친 요청이다(알림을 한 번만 남길 때 쓴다). */
+  constructor(
+    readonly retryAfter: number,
+    readonly count?: number
+  ) {
     super(`rate limited, retry after ${retryAfter}s`);
     this.name = 'RateLimitError';
   }
@@ -81,6 +85,14 @@ export const RULES = {
    */
   otpVerifyEmail: { bucket: 'otp_verify_email', windowSeconds: 3600, max: 20 },
   /**
+   * OTP 검증 — **주소 단위 하루 상한.** 시간 통만 있으면 한 시간마다 다시 열려 하루 480회까지 이어 갈 수 있다.
+   * 대입은 사람이 지켜보지 않는 동안 몇 주씩 계속될 수 있어서, 하루 단위로 묶어야 누적 확률이 의미 없는 크기로 남는다
+   * (8자리 코드 기준 하루 30회 = 그 주소를 맞힐 확률 0.00003%. 자릿수는 `src/auth/otp-format.ts`).
+   * 정상 사용자는 실패만 쌓이고 성공하면 지워지므로 닿을 일이 없다. 처음 넘치면 감사 로그에 `[high]` 로 남는다
+   * (`src/auth/otp-attempts.ts`).
+   */
+  otpVerifyEmailDay: { bucket: 'otp_verify_email_day', windowSeconds: 86400, max: 30 },
+  /**
    * 수신 주소 기준 발송 상한(IP 가 아니라 **이메일**로 센다).
    * 가입 응답을 통일한 뒤로는 기가입 주소에도 안내 메일이 나가므로, IP 를 바꿔 가며
    * 특정인의 메일함을 채우는 괴롭힘이 가능해진다. 그 경로를 주소 단위로 막는다.
@@ -97,10 +109,25 @@ export const RULES = {
    * 값을 올려도 중복 지원은 늘지 않는다 — 실제 중복 방어는 IP 가 아니라 **이름+전화 덮어쓰기**다.
    * 같은 기수에 같은 사람이 몇 번을 내든 행은 하나로 유지되고 마지막 것만 남는다
    * (`submitApplicant`, 기수 행 FOR UPDATE 로 두 번 누르기 경합까지 막는다).
-   * 모든 필드에 길이 상한이 걸려 있어 용량 공격도 막혀 있다.
+   * 용량은 이 통이 아니라 필드 길이 상한(자기소개서 칸당 `LIMITS.essay`)과 기수당 지원자 상한(`MAX_APPLICANTS_PER_COHORT`)이 막는다.
    * 여기 남은 목적은 자동화 도배뿐이라, 사람 속도(10분에 30건 = 분당 3건)면 충분히 좁다.
    */
   recruitApply: { bucket: 'recruit_apply', windowSeconds: 600, max: 30 },
+  /**
+   * F9 재제출 "연락받을 주소가 바뀌었다" 알림 — **지원자 한 명당** 하루 2통.
+   *
+   * 수신 주소 단위 상한(`mailToAddress`)만으로는 막히지 않는다: 같은 이름·전화로 주소만 매번 바꿔 재제출하면
+   * 알림이 매번 **다른** 주소로 나가 주소당 상한이 한 번도 차지 않는다. 그대로면 IP 하나로 시간당 180통이 나가
+   * 공용 Gmail 의 하루 한도(인증 코드와 같이 쓴다)를 몇 시간 만에 태운다. 정상 지원자가 하루에 주소를 두 번 넘게
+   * 고칠 일은 없다. 식별자는 (기수·이름·전화)의 HMAC — `applicantKey`.
+   */
+  applicantEmailNotice: { bucket: 'applicant_email_notice', windowSeconds: 86400, max: 2 },
+  /**
+   * 같은 알림의 **전체** 하루 상한. 이름·전화까지 매번 바꾸는 경우는 지원자 단위 통도 피해 간다 — 그래도
+   * 이 알림이 하루에 쓸 수 있는 메일은 여기까지다 — 공용 Gmail 하루 한도(500통)를 건드리지 않을 만큼 작게 잡았다.
+   * 넘친 알림은 보내지 않는다(접수는 그대로 되고, 주소가 바뀐 사실은 감사 로그 `[high]` 에 남는다).
+   */
+  emailChangeNoticeGlobal: { bucket: 'email_change_notice_global', windowSeconds: 86400, max: 50 },
   /**
    * F9 신입 모집 비로그인 지원자 결과 조회 — **총량**(IP 단위). 쏟아지는 요청 자체를 막는다.
    *
@@ -160,6 +187,12 @@ export const RULES = {
    * 사람은 답을 읽고 다음 질문을 하므로 분당 10회에 닿을 일이 없다.
    */
   chatbotAsk: { bucket: 'chatbot_ask', windowSeconds: 60, max: 10 },
+  /**
+   * 가이드북 업로드 — 회원 id 로 센다. 업로드 주소 발급과 등록(=Gemini 로 PDF 읽기)을 같은 통으로 센다.
+   * 등록은 파일마다 Gemini 호출이 들어가 챗봇 쿼터 밖에서 비용이 나고, 주소 발급은 저장소(무료 1GB)를 채울 수 있다.
+   * 파일 하나 올리는 데 2회를 쓰므로 시간당 10개 — 팀장단이 고쳐 가며 다시 올려도 닿지 않는 값이다.
+   */
+  guidebookUpload: { bucket: 'guidebook_upload', windowSeconds: 3600, max: 20 },
 } as const satisfies Record<string, LimitRule>;
 
 /** 고정 윈도의 시작 시각(윈도 길이로 내림). */
@@ -222,7 +255,7 @@ export async function consumeRateLimit(
 
   if (count > rule.max) {
     const resetAt = windowStart.getTime() + rule.windowSeconds * 1000;
-    throw new RateLimitError(Math.max(1, Math.ceil((resetAt - now.getTime()) / 1000)));
+    throw new RateLimitError(Math.max(1, Math.ceil((resetAt - now.getTime()) / 1000)), count);
   }
 }
 

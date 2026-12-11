@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/db/client';
 import { getCurrentActor } from '@/auth/current-user';
+import { isPrivileged } from '@/auth/permissions';
 import { setTeamActive, setTeamNoticeEditing, deleteTeam, TeamInUseError, TeamNotFoundError } from '@/org/teams';
 import { setTeamManualLeaders, TeamMemberError } from '@/org/team-members';
 import { PermissionError } from '@/auth/guard';
@@ -14,6 +15,7 @@ export const dynamic = 'force-dynamic';
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!isPrivileged(actor.role)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   const { id } = await ctx.params;
   try {
     const b = await req.json();
@@ -48,6 +50,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!isPrivileged(actor.role)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   const { id } = await ctx.params;
   try {
     await deleteTeam(db, actor, id);

@@ -11,6 +11,9 @@ import {
   claimDuePosts,
   PUBLISH_LEASE_MS,
   applyPublishResult,
+  schedulePost,
+  getPost,
+  PostBusyError,
 } from '@/publishing/scheduled-posts';
 import { autoDetermineStatus } from '@/publishing/reservations';
 import { PermissionError } from '@/auth/guard';
@@ -101,6 +104,19 @@ suite('scheduled_posts 서비스 — 작성/상태머신/발행결과', () => {
     const decided = await autoDetermineStatus(db, draft.id);
     expect(decided.status).toBe('draft');
     expect(decided.missing).toContain('업로드 시각');
+  });
+
+  // 워커가 카페에 쓰는 중인 예약을 사람이 "재시도"로 scheduled 로 되돌리면, 워커의 결과 반영이 건너뛰어지고
+  // 다음 분에 한 번 더 올라간다(카페에는 삭제 API 가 없다).
+  it('발행 중·발행된 예약은 재예약(schedule)할 수 없다', async () => {
+    const past = new Date(Date.now() - 60_000);
+    for (const status of ['publishing', 'published'] as const) {
+      const post = await createDraft(db, staff, baseInput(past));
+      postIds.push(post.id);
+      await db.update(scheduledPosts).set({ status }).where(eq(scheduledPosts.id, post.id));
+      await expect(schedulePost(db, staff, post.id)).rejects.toBeInstanceOf(PostBusyError);
+      expect((await getPost(db, post.id))!.status).toBe(status);
+    }
   });
 
   it('claimDuePosts 는 due 를 최대 5건 점유해 publishing 으로 바꿔 반환', async () => {

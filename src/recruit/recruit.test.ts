@@ -8,6 +8,7 @@ import {
   canMarkAttendance,
   attendanceAlreadySet,
   scoresLocked,
+  transitionSources,
 } from './status';
 // scores.ts 가 아니라 score-rules.ts 에서 가져온다 — scores.ts 는 db/client 를 import 하므로
 // DB 연결 없는 순수 단위 테스트에서 로드하면 DATABASE_URL 에러가 난다.
@@ -312,5 +313,12 @@ describe('scoresLocked (최종 확정 뒤 채점 잠금)', () => {
     for (const s of ['received', 'doc_pass', 'doc_fail', 'interview_done', 'interview_noshow'] as const) {
       expect(scoresLocked(s)).toBe(false);
     }
+  });
+});
+
+describe('transitionSources — 상태 확정 UPDATE 의 출발 상태 조건', () => {
+  it('최종 확정은 면접을 본 사람에게서만 출발한다 — 판정 뒤 점수가 지워진 사람은 덮어쓰지 않는다', () => {
+    expect(transitionSources('final_pass')).not.toContain('doc_pass');
+    expect(transitionSources('final_pass')).not.toContain('final_fail');
   });
 });

@@ -2,6 +2,8 @@
 // duties.ts 는 db/client 를 import 하므로, 단위 테스트가 DB 없이 규칙만 검증할 수 있도록 분리한다
 // (CLAUDE.md 코드 컨벤션).
 
+import { tsvRow } from '@/lib/tsv';
+
 /** 전원 공지 줄('전원 면접실 B 정비')을 나타내는 duty 센티넬. 역할 이름과 겹치지 않게 둔다. */
 export const DUTY_ALL = '__ALL__';
 
@@ -104,13 +106,13 @@ export function dutyRosterToTsv(
   timeLabel: (startsAtMs: number) => string
 ): string {
   if (rows.length === 0) return '';
-  const lines = [['대기실', ...roles].join('\t')];
+  const lines = [tsvRow(['대기실', ...roles])];
   for (const row of rows) {
     if (row.allNote) {
-      lines.push([timeLabel(row.startsAtMs), row.allNote, ...roles.slice(1).map(() => '')].join('\t'));
+      lines.push(tsvRow([timeLabel(row.startsAtMs), row.allNote, ...roles.slice(1).map(() => '')]));
       continue;
     }
-    lines.push([timeLabel(row.startsAtMs), ...roles.map((r) => row.byDuty[r]?.userName ?? '')].join('\t'));
+    lines.push(tsvRow([timeLabel(row.startsAtMs), ...roles.map((r) => row.byDuty[r]?.userName ?? '')]));
   }
   return lines.join('\n');
 }

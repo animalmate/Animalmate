@@ -49,7 +49,7 @@ async function run() {
   }
 
   const encrypted = encryptToken(refreshToken, key);
-  const sql = postgres(dbUrl, { prepare: false, max: 1 });
+  const sql = postgres(dbUrl, { prepare: false, max: 1, ssl: 'require' });
   try {
     const existing = await sql`select id from naver_tokens limit 1`;
     if (existing.length) {

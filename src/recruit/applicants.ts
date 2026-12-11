@@ -8,6 +8,7 @@ import {
   canMarkAttendance,
   canTransition,
   RecruitStatus,
+  transitionSources,
 } from './status';
 
 /** 출결을 바꾸려던 사이 다른 사람이 지원자 상태를 바꿔, 지금은 그 출결을 기록할 수 없을 때. */
@@ -136,11 +137,17 @@ export async function listApplicantsByIds(ids: string[], cohortId?: string) {
     );
 }
 
+/**
+ * 회장단의 수동 상태 확정. **지금 상태가 `status` 로 옮길 수 있는 상태일 때만** 바꾼다(`transitionSources`).
+ * 라우트가 읽은 값으로 판정한 뒤 여기까지 오는 사이에 다른 회장단이 확정하거나 면접 점수가 지워지면,
+ * 판정이 맞지 않는 상태를 덮어쓰게 된다 — 합격이 불합격으로 뒤집히거나 면접 없이 최종 확정되는 길이다.
+ * 조건에 맞지 않아 바뀌지 않았으면 undefined(단건)·빠진 행(일괄)으로 알 수 있다.
+ */
 export async function updateApplicantStatus(id: string, status: RecruitStatus) {
   const [updated] = await db
     .update(recruitApplicants)
     .set({ status })
-    .where(eq(recruitApplicants.id, id))
+    .where(and(eq(recruitApplicants.id, id), inArray(recruitApplicants.status, transitionSources(status))))
     .returning();
   return updated;
 }
@@ -153,7 +160,7 @@ export async function bulkUpdateApplicantStatus(
   return db
     .update(recruitApplicants)
     .set({ status })
-    .where(inArray(recruitApplicants.id, ids))
+    .where(and(inArray(recruitApplicants.id, ids), inArray(recruitApplicants.status, transitionSources(status))))
     .returning();
 }
 
@@ -367,8 +374,14 @@ export interface ApplicantSubmission {
  *  - closed  : 마감·폐기된 기수(라우트가 먼저 보지만, 잠금 안에서 **다시** 본다 — 아래 주석)
  *  - decided : 이미 서류 결과가 정해진 지원서(재제출로 고칠 수 없다)
  */
+/**
+ * 기수당 접수 상한. 33기 지원자는 203명이었다 — 열 배를 넘는 수는 사람이 낸 지원서가 아니라고 본다.
+ * 늘려야 하면 이 값만 바꾼다(어디서도 따로 셈하지 않는다).
+ */
+export const MAX_APPLICANTS_PER_COHORT = 2000;
+
 export class SubmissionRejectedError extends Error {
-  constructor(readonly reason: 'closed' | 'decided') {
+  constructor(readonly reason: 'closed' | 'decided' | 'full') {
     super(`submission rejected: ${reason}`);
     this.name = 'SubmissionRejectedError';
   }
@@ -378,10 +391,6 @@ export interface SubmissionOutcome {
   applicantId: string;
   /** 기존 지원서를 갈아 끼웠는가(= 중복 제출이었는가). */
   replaced: boolean;
-  /** 갈아 끼우기 직전의 상태 — 심사가 이미 진행된 뒤였는지 감사 로그에 남긴다. */
-  previousStatus: RecruitStatus | null;
-  /** 갈아 끼울 때 이미 매겨져 있던 점수 개수. 0 이 아니면 채점자가 읽은 내용이 바뀐 것이다. */
-  previousScoreCount: number;
   /**
    * 재제출이 **연락받을 주소를 바꿨을 때** 직전 주소. 안 바뀌었으면 null.
    *
@@ -471,6 +480,13 @@ export async function submitApplicant(input: ApplicantSubmission): Promise<Submi
       .limit(1);
 
     if (!existing) {
+      // 기수당 접수 상한 — 비로그인 폼이라 이름·전화를 바꿔 가며 내면 행을 얼마든지 만들 수 있다(무료 DB 500MB).
+      // 기수 행을 잠근 뒤라 동시 접수도 정확히 센다. 재제출(갈아 끼우기)은 행을 늘리지 않아 세지 않는다.
+      const [{ n }] = (await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(recruitApplicants)
+        .where(eq(recruitApplicants.cohortId, input.cohortId))) as [{ n: number }];
+      if (n >= MAX_APPLICANTS_PER_COHORT) throw new SubmissionRejectedError('full');
       const [created] = await tx
         .insert(recruitApplicants)
         .values({
@@ -483,7 +499,7 @@ export async function submitApplicant(input: ApplicantSubmission): Promise<Submi
         })
         .returning({ id: recruitApplicants.id });
       if (!created) return null;
-      return { applicantId: created.id, replaced: false, previousStatus: null, previousScoreCount: 0, replacedEmail: null };
+      return { applicantId: created.id, replaced: false, replacedEmail: null };
     }
 
     // **서류 결과가 정해진 지원서는 갈아 끼우지 않는다**(2026-10-17 보안 감사, 결정 169).
@@ -495,10 +511,14 @@ export async function submitApplicant(input: ApplicantSubmission): Promise<Submi
 
     // 운영진이 배정팀을 손대지 않았을 때만 새 1지망을 따라간다(위 주석).
     const staffMovedTeam = existing.assignedTeam !== existing.wishTeam1;
-    const scored = await tx
+    const [scored] = await tx
       .select({ id: recruitScores.id })
       .from(recruitScores)
-      .where(eq(recruitScores.applicantId, existing.id));
+      .where(eq(recruitScores.applicantId, existing.id))
+      .limit(1);
+    // 점수가 하나라도 있으면 채점자가 이미 읽은 글이다 — 상태가 아직 received 여도 갈아 끼우지 않는다(결정 194).
+    // 재제출을 허용한 이유(오타 수정)는 누군가 읽기 전에만 성립한다.
+    if (scored) throw new SubmissionRejectedError('decided');
 
     // ── 연락받을 주소(이메일) ────────────────────────────────────────────
     // 이 폼은 비로그인이고 신원 확인이 **이름+전화뿐**이다. 그 둘을 아는 사람이 재제출하면
@@ -525,8 +545,6 @@ export async function submitApplicant(input: ApplicantSubmission): Promise<Submi
     return {
       applicantId: existing.id,
       replaced: true,
-      previousStatus: existing.status as RecruitStatus,
-      previousScoreCount: scored.length,
       replacedEmail: emailChanged ? previousEmail : null,
     };
   });

@@ -10,6 +10,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/db/client';
 import { getCurrentActor } from '@/auth/current-user';
+import { consumeRateLimit, RateLimitError, RULES } from '@/http/rate-limit';
 import {
   GuidebookRejectedError,
   confirmGuidebookText,
@@ -58,6 +59,17 @@ export async function GET(): Promise<Response> {
 export async function POST(req: Request): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  try {
+    await consumeRateLimit(db, RULES.guidebookUpload, actor.userId);
+  } catch (e) {
+    if (e instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: 'rate_limited', retryAfter: e.retryAfter, message: '가이드북을 너무 자주 올렸습니다. 잠시 후 다시 시도해 주세요.' },
+        { status: 429, headers: { 'Retry-After': String(e.retryAfter) } }
+      );
+    }
+    throw e;
+  }
   try {
     const b = await req.json();
     const out = await registerUpload(db, actor, {

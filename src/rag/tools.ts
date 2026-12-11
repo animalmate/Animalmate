@@ -9,6 +9,7 @@ import type { Db } from '@/db/types';
 import { events, teams, scheduledPosts, teamGuidebooks, documents, flashMeetups, flashSignups } from '@/db/schema';
 import type { GeminiTool } from './gemini';
 import type { Actor } from '@/auth/permissions';
+import { allowedVisibilities } from '@/auth/visibility';
 import { kstToday, weekdayOf, kstDateTimeLabel } from '@/lib/kst-date';
 import { listSchedules } from '@/schedules/schedules';
 import { toChatbotView } from '@/schedules/view';
@@ -174,10 +175,10 @@ export interface GuidebookLookup {
  * 팀 이름으로 가이드북 본문을 가져온다. 챗봇이 읽는 것은 **확인을 마친 본문**(status='ready')뿐이다
  * — 검수 전 본문(pendingText)은 사람이 아직 안 본 글이라 답변 근거가 될 수 없다.
  *
- * visibility 필터를 따로 걸지 않는 이유: 가이드북 문서는 항상 member 등급으로 저장된다
- * (saveGuidebookDocument 가 고정). 부원 이상이면 누구나 볼 수 있는 자료다.
+ * 가이드북 문서는 member 등급으로 저장되지만(saveGuidebookDocument), 회장단은 문서 API 로 등급을 바꿀 수 있다.
+ * 벡터 검색과 같이 **질문자 등급 이하만** SQL 에서 거른다(규칙 #3 — 저장 규칙에 기대지 않는다).
  */
-export async function getTeamGuidebook(db: Db, teamName: string): Promise<GuidebookLookup> {
+export async function getTeamGuidebook(db: Db, actor: Actor, teamName: string): Promise<GuidebookLookup> {
   const name = teamName.trim();
   if (!name) return { team: teamName, found: false, content: null, guidebookLink: null };
 
@@ -186,7 +187,7 @@ export async function getTeamGuidebook(db: Db, teamName: string): Promise<Guideb
     .from(teamGuidebooks)
     .innerJoin(teams, eq(teams.id, teamGuidebooks.teamId))
     .innerJoin(documents, eq(documents.id, teamGuidebooks.documentId))
-    .where(and(eq(teams.name, name), eq(teamGuidebooks.status, 'ready')))
+    .where(and(eq(teams.name, name), eq(teamGuidebooks.status, 'ready'), inArray(documents.visibility, allowedVisibilities(actor))))
     .limit(1);
 
   if (!row) return { team: name, found: false, content: null, guidebookLink: null };
@@ -488,7 +489,7 @@ export async function executeTool(
         teamsWithGuidebook: await teamsWithGuidebook(db),
       };
     }
-    const out = await getTeamGuidebook(db, team);
+    const out = await getTeamGuidebook(db, actor, team);
     if (out.found) return { ...out };
     // 요약이 없어도 **파일은 있을 수 있다**(추출 실패, 확인 대기). 그때는 원문 링크로 안내한다.
     const files = await teamsWithGuidebookFile(db);

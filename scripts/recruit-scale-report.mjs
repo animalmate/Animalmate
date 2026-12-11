@@ -19,7 +19,7 @@ if (!url) {
   process.exit(1);
 }
 
-const sql = postgres(url, { prepare: false, max: 2 });
+const sql = postgres(url, { prepare: false, max: 2, ssl: 'require' });
 const kb = (bytes) => `${(Number(bytes ?? 0) / 1024).toFixed(0)}KB`;
 
 try {

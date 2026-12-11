@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { and, eq, inArray, like } from 'drizzle-orm';
+import { and, eq, gte, inArray, like, lt } from 'drizzle-orm';
 import * as schema from '@/db/schema';
 import { users, recruitCohorts, recruitApplicants, rateLimits } from '@/db/schema';
 import { RULES } from '@/http/rate-limit';
@@ -10,6 +10,7 @@ import { lookupApplicantResult } from '@/recruit/lookup';
 import { lookupFailIpKey, lookupFailKey } from '@/recruit/lookup-key';
 import { findApplicantInCohort, submitApplicant } from '@/recruit/applicants';
 import { getPublicNoticeCohort } from '@/recruit/cohorts';
+import { notifyApplicantEmailChanged } from '@/recruit/email-change-notice';
 import { TEST_DATABASE_URL } from './db-url';
 
 const suite = describe;
@@ -185,7 +186,6 @@ suite('공개 접수·조회 (실 DB)', () => {
       wishTeam1: '1팀',
     });
     expect(outcome!.replaced).toBe(false);
-    expect(outcome!.previousScoreCount).toBe(0);
 
     const rows = await db
       .select()
@@ -261,6 +261,67 @@ suite('공개 접수·조회 (실 DB)', () => {
       expect(o!.replaced).toBe(true);
       expect(o!.replacedEmail).toBe('first@example.invalid');
       expect((await stored()).email).toBe('attacker@example.invalid');
+    });
+
+    // 알림 상한 카운터 정리 — 테스트가 쓰는 날(2030년)의 행만 지운다. 실패로 남은 행이 다음 실행을 깨지 않게 앞뒤로 부른다.
+    const clearNoticeCounters = (day: string) =>
+      db
+        .delete(rateLimits)
+        .where(
+          and(
+            inArray(rateLimits.bucket, [RULES.applicantEmailNotice.bucket, RULES.emailChangeNoticeGlobal.bucket, RULES.mailToAddress.bucket]),
+            gte(rateLimits.windowStart, new Date(`${day}T00:00:00Z`)),
+            lt(rateLimits.windowStart, new Date(new Date(`${day}T00:00:00Z`).getTime() + 86_400_000))
+          )
+        );
+
+    // 같은 이름·전화로 주소만 매번 바꿔 내면 알림이 매번 **다른** 주소로 나가 수신 주소당 상한이 차지 않는다.
+    // 그대로면 IP 하나로 공용 Gmail 하루 한도(인증 코드와 같이 쓴다)를 몇 시간 만에 태운다.
+    it('주소를 계속 바꿔 재제출해도 지원자 한 명에게 나가는 알림은 하루 2통이다', async () => {
+      const sent: string[] = [];
+      const mailer = { send: async (m: { to: string | string[] }) => void sent.push(String(m.to)), sendOtp: async () => {} };
+      const secret = 'qa-notice-secret';
+      const now = new Date('2030-02-01T03:00:00Z'); // 다른 테스트와 겹치지 않는 하루
+      await clearNoticeCounters('2030-02-01');
+      const results: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        results.push(
+          await notifyApplicantEmailChanged(db, { mailer, secret, now }, { cohortId: newCohortId, name: MNAME, phone: MPHONE, previousEmail: `swap${i}@example.invalid` })
+        );
+      }
+      expect(results).toEqual(['sent', 'sent', 'skipped_limit', 'skipped_limit', 'skipped_limit']);
+      expect(sent).toEqual(['swap0@example.invalid', 'swap1@example.invalid']);
+      // 다른 지원자는 따로 센다.
+      expect(
+        await notifyApplicantEmailChanged(db, { mailer, secret, now }, { cohortId: newCohortId, name: 'QA다른지원자', phone: '01022223333', previousEmail: 'other@example.invalid' })
+      ).toBe('sent');
+      await clearNoticeCounters('2030-02-01');
+    });
+
+    it('이 알림 전체에도 하루 상한이 있다 — 이름·전화까지 바꿔 가며 보내도 그 이상은 나가지 않는다', async () => {
+      const sent: string[] = [];
+      const mailer = { send: async (m: { to: string | string[] }) => void sent.push(String(m.to)), sendOtp: async () => {} };
+      const now = new Date('2030-02-02T03:00:00Z');
+      const cap = RULES.emailChangeNoticeGlobal.max;
+      await clearNoticeCounters('2030-02-02');
+      // 상한 직전까지 찬 상태에서 시작한다. 상한(50)만큼 실제로 보내면 DB 왕복이 150번을 넘어, CI 러너(해외)에서
+      // 서울 DB 까지의 지연으로 30초 제한을 넘긴다.
+      await db
+        .insert(rateLimits)
+        .values({ bucket: RULES.emailChangeNoticeGlobal.bucket, identifier: 'global', windowStart: new Date('2030-02-02T00:00:00Z'), count: cap - 2 });
+      const results: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        results.push(
+          await notifyApplicantEmailChanged(
+            db,
+            { mailer, secret: 'qa-notice-secret', now },
+            { cohortId: newCohortId, name: `QA전체상한${i}`, phone: `0109000${String(i).padStart(4, '0')}`, previousEmail: `cap${i}@example.invalid` }
+          )
+        );
+      }
+      expect(results).toEqual(['sent', 'sent', 'skipped_limit', 'skipped_limit']);
+      expect(sent).toEqual(['cap0@example.invalid', 'cap1@example.invalid']);
+      await clearNoticeCounters('2030-02-02');
     });
   });
 
@@ -341,7 +402,7 @@ suite('공개 접수·조회 (실 DB)', () => {
 
     it('공개 스위치가 꺼져 있으면 문구도 나가지 않는다', async () => {
       const r = await lookupApplicantResult(GUIDE_NAME, GUIDE_PHONE, nextIp());
-      expect(r!.stage).toBe('under_review');
+      expect(r!.stage).toBe('received'); // 서류 합격자도 미결정자와 똑같이 보인다(당락이 새지 않게)
       expect(r!.docPassMessage).toBeNull();
       expect(r!.interviewNotice).toBeNull();
     });

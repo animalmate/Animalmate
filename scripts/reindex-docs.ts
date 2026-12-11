@@ -40,7 +40,7 @@ if (!actorRef) {
   process.exit(1);
 }
 
-const sql = postgres((process.env.DIRECT_URL ?? process.env.DATABASE_URL ?? '').trim(), { prepare: false, max: 1 });
+const sql = postgres((process.env.DIRECT_URL ?? process.env.DATABASE_URL ?? '').trim(), { prepare: false, max: 1, ssl: 'require' });
 const db = drizzle(sql, { schema, casing: 'snake_case' });
 
 async function resolveActor(ref: string): Promise<Actor> {

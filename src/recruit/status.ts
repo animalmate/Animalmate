@@ -10,6 +10,24 @@ export type RecruitStatus =
   | 'final_pass'
   | 'final_fail';
 
+export const RECRUIT_STATUSES: readonly RecruitStatus[] = [
+  'received',
+  'doc_fail',
+  'doc_pass',
+  'interview_done',
+  'interview_noshow',
+  'final_pass',
+  'final_fail',
+];
+
+/**
+ * `to` 로 옮길 수 있는 출발 상태 전부(canTransition 기준). 상태를 바꾸는 UPDATE 의 WHERE 에 넣는다 —
+ * 읽고 판정한 뒤 쓰기 전에 다른 사람이 상태를 바꿨으면 그 행은 건드리지 않는다.
+ */
+export function transitionSources(to: RecruitStatus): RecruitStatus[] {
+  return RECRUIT_STATUSES.filter((from) => canTransition(from, to));
+}
+
 /**
  * 면접 점수(stage=interview) 개수 변화에 따른 지원자 상태 자동 전이.
  * - 면접 점수가 1개 이상이면 doc_pass/interview_noshow -> interview_done (사실 반영)

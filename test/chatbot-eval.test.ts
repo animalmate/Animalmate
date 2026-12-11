@@ -98,7 +98,7 @@ suite('챗봇 평가셋', () => {
   let db: ReturnType<typeof drizzle<typeof schema>>;
 
   beforeAll(() => {
-    sql = postgres(PROD_DB_URL!, { prepare: false, max: 1 });
+    sql = postgres(PROD_DB_URL!, { prepare: false, max: 1, ssl: 'require' });
     db = drizzle(sql, { schema, casing: 'snake_case' });
   });
   afterAll(async () => {

@@ -84,7 +84,7 @@ if ((target && prod.includes(target)) || looksLikeProduction(url)) {
 
 console.log(`대상: ${target ? `supabase:${target}` : url.replace(/:[^:@]*@/, ':***@')} (운영 아님 확인)`);
 
-const sql = postgres(url, { prepare: false, max: 1, onnotice: () => {} });
+const sql = postgres(url, { prepare: false, max: 1, ssl: 'require', onnotice: () => {} });
 try {
   console.log('public·drizzle 스키마를 지웁니다…');
   await sql.unsafe('drop schema if exists public cascade; drop schema if exists drizzle cascade;');

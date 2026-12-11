@@ -47,7 +47,7 @@ suite('인증 필요 HTTP E2E (템플릿 CRUD · 입력검증 · 권한 게이�
   }
 
   beforeAll(async () => {
-    sql = postgres(PROD_DB_URL!, { prepare: false, max: 1 });
+    sql = postgres(PROD_DB_URL!, { prepare: false, max: 1, ssl: 'require' });
     db = drizzle(sql, { schema, casing: 'snake_case' });
     await cleanup();
     const [b] = await db.insert(users).values({ email: BOARD_EMAIL, name: 'E2E회장' }).returning();

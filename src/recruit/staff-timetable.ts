@@ -8,6 +8,7 @@
 // 조 목록은 **고정이 아니다.** 대면만 3개일 수도, 비대면이 없을 수도 있다(결정 95).
 // 그래서 열은 실제 슬롯이 들고 있는 `panel` 값에서 만들고, 코드에 조 이름을 적어 두지 않는다.
 
+import { tsvCell, tsvRow } from '@/lib/tsv';
 import { slotPanelNumbers, slotPlaceLabel, type SlotForLabel } from './display';
 import { formatDateKo, formatTimeRange, dayKeyOf } from './timetable';
 import type { DutyRow } from './duty-rules';
@@ -211,21 +212,21 @@ export function cellsMissingInterviewers(days: StaffTimetableDay[]): number {
 export function staffTimetableToTsv(days: StaffTimetableDay[], dutyRoles: string[]): string {
   const lines: string[] = [];
   for (const day of days) {
-    lines.push(day.dateLabel);
+    lines.push(tsvCell(day.dateLabel));
     // 대기실 업무는 실제로 배정된 것만 열로 세운다 — 빈 열이 늘어나면 붙여 넣은 표가 옆으로 샌다.
     const usedRoles = dutyRoles.filter((role) => day.rows.some((r) => r.duties[role]));
     // 전원 공지도 **자기 열**이다. 줄을 합쳐 쓰면(TSV 에는 셀 병합이 없으니 첫 칸에 넣고 나머지를 비우면)
     // 그 시간에 실제로 면접을 돌던 조의 면접관이 지워진다 — 둘 다 참인 사실이라 한쪽을 버릴 수 없다.
     const hasNote = day.rows.some((r) => r.allNote);
-    lines.push(['시간', ...day.panels, ...usedRoles, ...(hasNote ? ['전원 공지'] : [])].join('\t'));
+    lines.push(tsvRow(['시간', ...day.panels, ...usedRoles, ...(hasNote ? ['전원 공지'] : [])]));
     for (const row of day.rows) {
       lines.push(
-        [
+        tsvRow([
           row.timeLabel,
           ...day.panels.map((p) => (row.byPanel[p] ? row.byPanel[p]!.interviewers.join('·') : '')),
           ...usedRoles.map((role) => row.duties[role] ?? ''),
           ...(hasNote ? [row.allNote ?? ''] : []),
-        ].join('\t')
+        ])
       );
     }
     lines.push('');

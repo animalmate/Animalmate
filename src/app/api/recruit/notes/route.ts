@@ -3,7 +3,8 @@ import { internalError } from '@/http/errors';
 import { getCurrentActor } from '@/auth/current-user';
 import { isStaffPlus } from '@/auth/permissions';
 import { upsertScreenNote, saveScreenNote, getScreenNote, NoteConflictError } from '@/recruit/notes';
-import { isValidNoteKey } from '@/recruit/note-keys';
+import { isValidNoteKey, noteKeyCohortId } from '@/recruit/note-keys';
+import { getCohortById } from '@/recruit/cohorts';
 import { LIMITS } from '@/http/input';
 
 export const runtime = 'nodejs';
@@ -36,6 +37,12 @@ export async function POST(req: Request): Promise<Response> {
     }
     // 기수 폐기가 지울 수 있는 키만 받는다(note-keys.ts isValidNoteKey 주석).
     if (!isValidNoteKey(contextKey)) return NextResponse.json({ error: 'invalid_contextKey' }, { status: 400 });
+    // 있는 기수, 아직 폐기 전인 기수에만 쓴다. 폐기는 다시 실행할 수 없어서, 폐기된 기수에 쓴 메모(지원자 실명이 흔하다)는
+    // 기수 행을 지울 때까지 남는다.
+    const noteCohort = await getCohortById(noteKeyCohortId(contextKey)!); // isValidNoteKey 를 지났으면 항상 있다
+    if (!noteCohort || noteCohort.archivedStats) {
+      return NextResponse.json({ error: 'cohort_closed', message: '없거나 이미 폐기된 기수의 메모지입니다.' }, { status: 400 });
+    }
     if (String(content).length > LIMITS.contentMd) {
       return NextResponse.json({ error: 'too_long', message: `메모는 ${LIMITS.contentMd}자를 넘을 수 없습니다.` }, { status: 400 });
     }

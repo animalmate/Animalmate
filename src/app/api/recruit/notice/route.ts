@@ -127,6 +127,22 @@ export async function POST(req: Request): Promise<Response> {
     checkLength('서류 합격 안내 멘트', docPassMessage, LIMITS.contentMd);
     checkLength('면접 안내 사항', interviewNotice, LIMITS.contentMd);
 
+    // 마감 스위치는 불리언만 받는다. 드라이버는 `true` 가 아닌 값을 전부 false 로 저장하므로, 문자열 하나로
+    // 마감이 풀리는데 아래 감사 기록은 불리언일 때만 남는다.
+    if (isClosed !== undefined && typeof isClosed !== 'boolean') {
+      return NextResponse.json({ error: 'bad_request', message: '마감 스위치 값이 올바르지 않습니다.' }, { status: 400 });
+    }
+    // 면접 장소 프리셋·대기실 업무 목록은 문자열 배열이다(배정 화면이 그대로 그린다).
+    for (const [label, list] of [['면접 장소', venues], ['대기실 업무', dutyRoles]] as const) {
+      if (list === undefined) continue;
+      if (!Array.isArray(list) || list.length > 50 || list.some((v) => typeof v !== 'string' || v.length > LIMITS.place)) {
+        return NextResponse.json(
+          { error: 'bad_request', message: `${label} 목록이 올바르지 않습니다(문자열 50개, 각 ${LIMITS.place}자까지).` },
+          { status: 400 }
+        );
+      }
+    }
+
     // 포스터 URL 은 요청 본문에서 그대로 DB 로 들어가고 있었다 — `isOwnStorageUrl` 이
     // 바로 이걸 막으려고 만들어졌는데 어디에도 연결돼 있지 않았다.
     // 공고는 비로그인에게 공개되는 페이지라, 남의 서버 이미지를 걸면 방문자 IP 가 그쪽으로 샌다.
@@ -169,8 +185,34 @@ export async function POST(req: Request): Promise<Response> {
 
     // 업무 이름이 바뀌었으면 사라진 이름의 배정을 정리한다. 남겨 두면 화면에는 안 뜨는데
     // DB 에만 있는 행이 되어, 나중에 같은 이름을 다시 쓰면 옛 배정이 되살아난다.
-    if (dutyRoles !== undefined) {
-      await pruneDutyAssignments(cohortId, resolveDutyRoles(dutyRoles));
+    const prunedDuties = dutyRoles !== undefined ? await pruneDutyAssignments(cohortId, resolveDutyRoles(dutyRoles)) : 0;
+
+    // 공개 공고·합격자 안내·지원서 양식을 바꾼 것도 남긴다(규칙 #4). 본문은 싣지 않는다 — 공고 전문이 감사 로그에
+    // 쌓이면 무겁고, 무엇이 언제 바뀌었는지만 있으면 되짚을 수 있다. 마감 스위치는 아래에서 따로 남긴다.
+    // 화면은 저장할 때마다 모든 칸을 보내므로, 저장 전후 값을 견줘 **실제로 바뀐 칸**만 적는다.
+    const TRACKED = [
+      'noticeContent',
+      'noticeImages',
+      'congratsMessage',
+      'postPassNotice',
+      'docPassMessage',
+      'interviewNotice',
+      'venues',
+      'dutyRoles',
+      'applyForm',
+    ] as const;
+    const changed = updated ? TRACKED.filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(updated[k] ?? null)) : [];
+    if (changed.length > 0) {
+      await recordAudit(
+        db,
+        buildAuditEntry({
+          actorUserId: actor.userId,
+          action: 'recruit.notice.update',
+          targetTable: 'recruit_cohorts',
+          targetId: cohortId,
+          after: { fields: changed, ...(prunedDuties > 0 ? { prunedDutyAssignments: prunedDuties } : {}) },
+        })
+      );
     }
 
     // 모집 마감 전환은 지원 접수를 막는 대외 효과가 있어 기록에 남긴다(규칙 #4).

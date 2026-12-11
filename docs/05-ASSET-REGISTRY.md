@@ -70,10 +70,11 @@
 30분짜리 서명 URL 을 새로 발급한다(`src/storage/guidebooks.ts`).
 
 만드는 법: Supabase 대시보드 > Storage > New bucket > 이름 `team-guidebooks`,
-**Public bucket 체크 해제**. 버킷 쪽 파일 크기 상한은 **비워 둔다**(현재 `file_size_limit=null`) —
-그러면 프로젝트 전역값이 적용되고, 무료 플랜의 전역값이 곧 **50MB** 다. 앱도 같은 50MB 로 막는다
-(`MAX_GUIDEBOOK_BYTES`). 여기에 더 작은 값을 넣으면 앱은 통과시키는데 업로드가 413 으로 잘려
-"파일을 올리지 못했습니다"만 뜬다 — 화면이 이유를 설명할 수 없는 자리다.
+**Public bucket 체크 해제**. 버킷 설정은 **파일 형식 `application/pdf` 만, 크기 상한 52428800 바이트(50MB)** 다
+(2026-12-11 설정 — 결정 192. PDF 가 아닌 파일은 업로드 단계에서 `415 invalid_mime_type` 으로 거절된다).
+크기 상한은 무료 플랜 전역값(50MB)·앱의 상한(`MAX_GUIDEBOOK_BYTES` = 50×1024×1024)과 **같은 값**이어야 한다 —
+더 작은 값을 넣으면 앱은 통과시키는데 업로드가 413 으로 잘려 "파일을 올리지 못했습니다"만 뜬다(화면이 이유를 설명할 수 없는 자리다).
+SQL 로 바꿀 때: `update storage.buckets set allowed_mime_types = array['application/pdf'], file_size_limit = 52428800 where id = 'team-guidebooks';`
 
 > 실측(2026-09-03): 49MB PUT → 200, 55MB PUT → **413 `EntityTooLarge`**. 유료로 올려도 Gemini 의
 > PDF 상한(50MB)이 그대로라 50MB 가 끝이다.
@@ -93,6 +94,7 @@
 | BACKUP_REPO_TOKEN | 백업 리포 push | GitHub Actions 시크릿 + 금고 | 지금 토큰은 **만료 없음**(2026-12-01 확인) | fine-grained PAT, 대상 `animalmate-backups` 한정, Contents read/write + Metadata read. 백업 잡이 **매번 만료일을 읽어 로그에 찍고**, 만료일이 있는 토큰으로 바꾸면 30일 전부터 이슈를 만든다(결정 184). 새로 발급할 때 만료를 걸었다면 그 이슈를 무시하지 말 것 |
 | DIRECT_URL (Actions) | pg_dump 접속 + RLS 증명 | GitHub Actions 시크릿 + 금고 | DB 비밀번호 변경 시 | 세션 풀러(5432). 트랜잭션 풀러(6543)로는 pg_dump 불가 |
 | TEST_DATABASE_URL | 통합 테스트 대상 DB | `.env` + GitHub Actions 시크릿 + 금고 | 테스트 프로젝트 비밀번호 변경 시 | **운영이 아닌** `animalmate-test` 프로젝트. 운영 값을 넣으면 테스트가 하드 실패한다 |
+| TEST_DATABASE_URL · GEMINI_API_KEY (Dependabot) | Dependabot 보안 업데이트 PR 의 CI | GitHub **Dependabot 시크릿**(Actions 시크릿과 별도 저장소) | 위 두 값이 바뀔 때 함께 | Dependabot 이 띄운 워크플로는 Actions 시크릿을 받지 못한다. 없거나 죽으면 PR 의 `test` 잡이 실패해 자동 병합이 멈춘다(07-DECISIONS 190) |
 
 **백업 실패 알림에는 시크릿이 필요 없다.** 실패하면 `backup.yml` 의 `alert` 잡이 `GITHUB_TOKEN`
 (워크플로가 자동으로 받는 토큰, `issues: write`)으로 이 리포에 이슈를 만들고 담당자에게 배정한다.

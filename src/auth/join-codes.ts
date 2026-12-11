@@ -117,10 +117,16 @@ export async function issueJoinCode(db: Db, actor: Actor, args: IssueArgs): Prom
         action: 'joincode.issue',
         targetTable: 'join_codes',
         targetId: row!.id,
-        before: prev ? { code: prev.code, semesterLabel: prev.semesterLabel } : null,
-        after: { code: row!.code, semesterLabel: row!.semesterLabel },
+        // 코드 원문은 남기지 않는다 — 감사 기록은 지워지지 않고 백업에도 실린다. 어느 코드였는지 구분할 만큼만.
+        before: prev ? { code: maskJoinCode(prev.code), semesterLabel: prev.semesterLabel } : null,
+        after: { code: maskJoinCode(row!.code), semesterLabel: row!.semesterLabel },
       })
     );
     return row!;
   });
+}
+
+/** 감사 기록용 가입코드 표기 — 앞 2자만 남긴다(`AB******`). */
+export function maskJoinCode(code: string): string {
+  return code.length <= 2 ? '*'.repeat(code.length) : `${code.slice(0, 2)}${'*'.repeat(code.length - 2)}`;
 }

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiPost, errorMessage, waitMessage } from '@/lib/api';
 import { useCooldown } from '@/lib/use-cooldown';
+import { OTP_DIGITS } from '@/auth/otp-format';
 import { Button, Card, ErrorText, Field, InfoText, Input, SecondaryButton } from '@/components/ui';
 import { CursorDog } from '@/components/cursor-dog';
 import { Modal } from '@/components/modal';
@@ -143,19 +144,19 @@ export function LoginForm() {
         ) : (
           <>
             <InfoText>
-              {email} 으로 6자리 코드를 보냈습니다. 메일이 안 보이면 <b>스팸함(특히 네이버 메일)</b>을 확인하세요.
+              {email} 으로 {OTP_DIGITS}자리 코드를 보냈습니다. 메일이 안 보이면 <b>스팸함(특히 네이버 메일)</b>을 확인하세요.
             </InfoText>
-            <Field label="인증 코드 (6자리)" hint="기기당 한 번만 인증">
+            <Field label={`인증 코드 (${OTP_DIGITS}자리)`} hint="기기당 한 번만 인증">
               <Input
                 inputMode="numeric"
-                maxLength={6}
+                maxLength={OTP_DIGITS}
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-                placeholder="000000"
+                placeholder={'0'.repeat(OTP_DIGITS)}
               />
             </Field>
             <ErrorText>{error}</ErrorText>
-            <Button className="w-full" disabled={busy || code.length !== 6} onClick={verify}>
+            <Button className="w-full" disabled={busy || code.length !== OTP_DIGITS} onClick={verify}>
               {busy ? '확인 중…' : '로그인'}
             </Button>
             <SecondaryButton className="w-full" disabled={cooldown.left > 0 || busy} onClick={request}>

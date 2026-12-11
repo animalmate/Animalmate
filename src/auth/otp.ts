@@ -1,10 +1,11 @@
-// 이메일 OTP(6자리) — 생성·HMAC 해시·검증(만료 10분, 시도 5회 제한). 평문 코드는 DB 에 저장하지 않는다.
+// 이메일 OTP(OTP_DIGITS 자리) — 생성·HMAC 해시·검증(만료 10분, 시도 5회 제한). 평문 코드는 DB 에 저장하지 않는다.
 
 import { randomInt, createHmac, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, isNull, lt, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { emailCodes } from '@/db/schema';
 import type * as schema from '@/db/schema';
+import { OTP_DIGITS } from './otp-format';
 
 type DB = PostgresJsDatabase<typeof schema>;
 export type EmailCodePurpose = 'signup' | 'login';
@@ -22,7 +23,7 @@ export class CooldownError extends Error {
 }
 
 export function generateOtp(): string {
-  return String(randomInt(0, 1_000_000)).padStart(6, '0');
+  return String(randomInt(0, 10 ** OTP_DIGITS)).padStart(OTP_DIGITS, '0');
 }
 
 /** 이메일+코드를 secret 으로 HMAC(평문 미저장). */

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/db/client';
 import { getCurrentActor } from '@/auth/current-user';
+import { isPrivileged } from '@/auth/permissions';
 import { issueJoinCode, getActiveJoinCode, InvalidJoinCodeError, DuplicateJoinCodeError } from '@/auth/join-codes';
 import { PermissionError } from '@/auth/guard';
 import { internalError } from '@/http/errors';
@@ -13,9 +14,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  if (actor.role !== 'board' && actor.role !== 'sysadmin') {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
+  if (!isPrivileged(actor.role)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   const active = await getActiveJoinCode(db);
   return NextResponse.json({ active: active ? { code: active.code, semesterLabel: active.semesterLabel } : null });
 }
@@ -24,6 +23,7 @@ export async function GET(): Promise<Response> {
 export async function POST(req: Request): Promise<Response> {
   const actor = await getCurrentActor();
   if (!actor) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!isPrivileged(actor.role)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   try {
     const body = await req.json();
     const semesterLabel = typeof body?.semesterLabel === 'string' ? body.semesterLabel.trim() : '';
